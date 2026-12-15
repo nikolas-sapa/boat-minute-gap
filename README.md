@@ -1,50 +1,53 @@
 # Boat Minute Gap
 
-Black-box measurement of Boat.dev sandbox fork, stop, and resume durability under continuous fsynced writes. In two small-machine trial runs, the minute-scale effect was **fork availability, not data staleness**. One run never observed a qualifying completed snapshot after 105.597 s of polling and the fork failed with HTTP 409; in the other, the fork succeeded after an artifact-defined `forkableAfterMs` of 38.8 s. The successful fork was seconds-stale, not minute-stale: 3 memory records / 1.504 s at the pre-fork boundary, and 24-25 stream records / 2.4-2.5 s at fork creation. Warm resume preserved memory and process execution; cold resume and forks were disk-only.
+[![Interactive atlas](https://img.shields.io/badge/interactive-atlas-006BFF?style=flat-square)](https://boat-fork-survival-atlas.lovable.app)
+[![Evidence](https://img.shields.io/badge/evidence-sha256%20verified-006BFF?style=flat-square)](evidence/)
+[![Tests](https://img.shields.io/badge/tests-27%2F27%20passing-006BFF?style=flat-square)](#reproduce)
 
-**Interactive writeup:** [open the visual artifact](https://id-preview--931194cd-8348-48b8-8ef9-051705cf9b8f.lovable.app)
+![Visual abstract: a live source stream crosses a snapshot data cut into a disk-only fork, with headline measurements 38.8 s, 1.504 s, 531 ms, and 3330 ms.](docs/assets/hero.svg)
 
-Full writeup: [docs/writeup-draft.md](docs/writeup-draft.md). Evidence: [evidence/](evidence/). Combined visual report: [reports/minute-gap-visuals.html](reports/minute-gap-visuals.html).
+**Finding:** in two trial small-machine runs, the minute-scale effect was **fork availability, not data staleness**. A successful running fork was seconds-stale disk state, not a memory or process checkpoint.
 
-## Results
+## TL;DR
 
-Corrected run2 unless noted. "Disk" means the deterministic fixture, hashes, modes, links, SQLite checks, deletion expectations, and mmap/control comparison passed under that arm's verification policy.
+| measurement | exact result | evidence scope |
+|---|---:|---|
+| fork unavailable | no qualifying completed snapshot after **105.597 s**; fork failed HTTP 409 | run1, n=1 |
+| fork available | **`forkableAfterMs` 38.8 s** | run2, n=1, artifact-defined timer |
+| direct fork-memory staleness | **3 records = 1.504 s** | pre-fork source seq 63 vs fork seq 60 |
+| warm resume | **531 ms**, memory seq **95→98** | same boot ID and egress IP |
+| cold resume | **3330 ms** after **612 s** stopped | disk verification passed; memory frozen at seq 101, new boot ID and egress IP |
 
-| boundary | disk/stream result | memory/process result | measurement notes |
-|---|---|---|---|
-| warm resume | effective pass; stream contiguous, including post-resume writes | preserved: seq 95→98; same boot ID and IP | 531 ms to ready |
-| cold resume | pass; contiguous stream prefix through seq 504 | not preserved: frozen at seq 101; new boot ID and IP | 3330 ms to ready after a 612 s stop |
-| running fork | pass; contiguous stream prefix through seq 299 | not preserved: frozen at seq 60 | run2 `forkableAfterMs` 38.8 s; run1 failed after 105.597 s with HTTP 409 |
-| fork of plain-stopped source | pass; contiguous stream prefix through seq 455 | not probed | separate machine by construction |
-| fork of exact-stopped comparison | pass | no continuous writer by arm design | comparison arm only |
+At the run2 fork-created boundary, cadence-bound staleness was 24-25 stream records / 2.4-2.5 s. The newest surviving writes were 2.581 s old in the stream and 2.489 s old in memory-proof state.
 
-Warm "effective pass" accounts for expected warm-window retention of `/tmp` and ignored control files. The 38.8 s forkability value is artifact-defined and includes snapshot waiting plus later fork/verification work; it is not pure fork API latency.
+## The finding, explained
 
-Other measured points:
+Run1 never observed a qualifying completed background snapshot after 105.597 s of polling, then the running fork failed with HTTP 409. Run2 executed the same workload, observed a completed snapshot, and forked successfully. Its artifact-defined `forkableAfterMs` was 38.8 s. That timer includes snapshot waiting plus later fork and verification work; it is not pure fork API latency. These are one failure and one success, not a distribution or SLA measurement.
 
-- Direct fork-memory anchor: source seq 63 vs fork seq 60, 3 records spanning 1.504 s of embedded write time.
-- Stop snapshots were close to final writes: newest surviving stream writes were 0.14-0.22 s before snapshot attempts across the measured stop boundaries.
-- Plain-stop latency varied from 3.45 s to 16.3 s across the two runs.
-- Corrected full measurement cost was about $0.0004. Cost depends on snapshot-wait duration.
-- Evidence base: n=2 live measurement runs on a trial account, small machines, plus preflight-refused non-runs that performed no mutation.
+When the run2 fork succeeded, it was seconds-stale rather than minute-stale. The clean direct anchor is source memory seq 63 versus fork memory seq 60: 3 records spanning 1.504 s of embedded write time. At fork creation, cadence-bound inference puts stream staleness at 24-25 records / 2.4-2.5 s. The post-snapshot marker control was absent from the fork, so the harness could distinguish snapshot contents from later source writes.
+
+The lifecycle arms split sharply. Warm resume preserved the memory-proof writer, advanced seq 95→98, and retained the same verifier-observed boot ID and egress IP. Cold resume restored the deterministic disk fixture after a 612 s stop but came back on a new boot ID and egress IP with memory-proof frozen at seq 101. The running fork was likewise disk-only: memory-proof stayed frozen at seq 60. Stop snapshots were close to final writes, within 0.14-0.22 s of snapshot attempts, while plain-stop latency varied from 3.45 s to 16.3 s.
+
+## Survival matrix
+
+![Matrix comparing stream file, memory-proof, process, boot identity, and egress IP survival across warm resume, cold resume, and running fork boundaries.](docs/assets/survival-matrix.svg)
+
+*Corrected run2 sequences. A stream pass means contiguous disk state, not proof of a lossless tail or a live writer. Boot/IP direction agreed across both runs; IP evidence is correlational.*
+
+## Fork anatomy
+
+![True-time-axis anatomy of the successful run2 fork: snapshot attempt, stream data cut at +7.088 s, completion of the 8.262 s snapshot window, marker control, and fork creation.](docs/assets/fork-timeline.svg)
+
+The successful fork's effective stream data cut fell inside the 8.262 s snapshot window: 7.088 s after the reported attempt and 1.174 s before reported completion. Run1 never reached this anatomy because no qualifying completed snapshot appeared after 105.597 s. Together with plain-stop variance of 3.45-16.3 s, the availability result warns against treating lifecycle timing as stable platform behavior.
 
 ## Why this matters
 
-Agent infrastructure built on sandbox primitives inherits these semantics. A running fork cannot be treated as a memory or process checkpoint. Forking is availability-dependent, not necessarily an on-demand primitive. Stop/resume can preserve disk state, but only warm resume preserved the running process in this evidence. Control planes need application-level commit markers, explicit checkpoints, bounded retries, and post-ready verification instead of assuming platform lifecycle labels match application consistency.
+Agent infrastructure built on sandbox primitives inherits these semantics.
 
-## Repository map
-
-- [docs/writeup-draft.md](docs/writeup-draft.md): full measurement writeup and citations into event sequences
-- [docs/staleness-analysis.md](docs/staleness-analysis.md): quantitative stream/memory staleness analysis
-- [docs/spike-report.md](docs/spike-report.md): run chronology and harness corrections
-- [evidence/](evidence/): sanitized JSONL event logs, SHA-256 manifests, verdict companions, redaction notes
-- [reports/](reports/): per-run HTML reports and the combined visual HTML report
-- [src/](src/): orchestration, Boat CLI wrapper, guardrails, evidence packaging, reporting
-- [test/](test/): node:test positive and negative controls; 27/27 tests passing
-- [fixtures/minute_gap_fixture.py](fixtures/minute_gap_fixture.py): deterministic Python stdlib fixture writer/verifier
-- [analysis/staleness-analysis.mjs](analysis/staleness-analysis.mjs): read-only analysis generator
-- [data/processed/spike-summary.json](data/processed/spike-summary.json): earlier smoke-spike summary, not the source of the headline results
-- [SPEC.md](SPEC.md): measurement and safety contract
+- A running fork cannot be treated as a memory or process checkpoint.
+- Forking can be availability-dependent rather than an on-demand primitive.
+- Stop/resume can preserve disk state, but only warm resume preserved the running process in this evidence.
+- Control planes need application-level commit markers, explicit checkpoints, bounded retries, and post-ready verification. Platform lifecycle labels are not application consistency guarantees.
 
 ## Reproduce
 
@@ -52,10 +55,10 @@ Requirements:
 
 - Node 26+ and npm
 - `python3.14` on PATH for local fixture controls
-- Boat CLI installed and authenticated (`boat login`)
+- Boat CLI installed and authenticated with `boat login`
 - a Boat trial account with small-machine availability, starts headroom, and zero active sandboxes
 
-Install and run local controls:
+Local controls:
 
 ```bash
 npm ci
@@ -78,35 +81,77 @@ MINUTE_GAP_ALLOW_LIVE=1 node src/cli.ts spike --live
 
 Live mode requires both `--live` and `MINUTE_GAP_ALLOW_LIVE=1`. Preflight refuses mutation unless authentication and limits are readable, the account has zero active sandboxes, starts and compute headroom fit the plan, small machines are available, concurrency is capped at 2, planned starts are capped at 10, and TTLs remain within 900 seconds. Source TTL is 900 seconds; fork TTL is 240 seconds. The harness issues deletes for created resources and records cleanup verification.
 
-Cost warning: budget roughly $0.0005 per run, but runtime is variable because snapshot waits keep machines active. The run also consumes trial starts budget. Do not run it against an account where that budget matters.
+Cost warning: the corrected run2 accounting was $0.00038, approximately $0.0004 for that run. Budget more because snapshot waits keep machines active, and live runs consume trial starts budget.
+
+## Artifact map
+
+| path | role |
+|---|---|
+| [evidence/](evidence/) | sanitized JSONL event logs, verdict companions, SHA-256 manifests, redaction notes |
+| [docs/writeup-draft.md](docs/writeup-draft.md) | full measurement writeup with event citations |
+| [docs/staleness-analysis.md](docs/staleness-analysis.md) | quantitative stream/memory staleness analysis |
+| [docs/spike-report.md](docs/spike-report.md) | run chronology and harness corrections |
+| [src/](src/) and [fixtures/](fixtures/) | orchestration, guardrails, verification, deterministic fixture |
+| [test/](test/) | node:test positive and negative controls |
+| [reports/](reports/) | per-run and combined HTML reports |
+| [SPEC.md](SPEC.md) | measurement and safety contract |
+
+## Claims to evidence
+
+| claim | exact evidence |
+|---|---|
+| run1 never observed a qualifying completed snapshot after 105.597 s | [run1 JSONL seq 28](evidence/spike-1797196689634-7389fcdf0275dae9.jsonl#L28); [run1 verdict `runningForkSnapshotWait`](evidence/spike-1797196689634-7389fcdf0275dae9.verdict.json#L93) |
+| run1 running fork failed with HTTP 409 | [run1 JSONL seq 33](evidence/spike-1797196689634-7389fcdf0275dae9.jsonl#L33) |
+| run2 fork succeeded with artifact-defined `forkableAfterMs` 38.8 s | [run2 verdict `runningFork`](evidence/spike-1797198491873-9abf8b2eb6e229d7.verdict.json#L179); [run2 JSONL seq 28](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L28), [seq 32](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L32), [seq 33](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L33), [seq 37](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L37) |
+| pre-fork memory anchor was 3 records / 1.504 s | [run2 JSONL seq 30](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L30), [seq 47](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L47), [seq 48](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L48); [staleness derivation](docs/staleness-analysis.md#directly-measured-memory-alignment) |
+| fork-created staleness was 24-25 stream records / 2.4-2.5 s, with newest surviving writes 2.581 s stream / 2.489 s memory old | [run2 JSONL seq 33](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L33), [seq 46](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L46), [seq 47](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L47); [cadence-bound derivation](docs/staleness-analysis.md#cadence-bound-alignment-at-lifecycle-boundaries) |
+| effective stream cut was +7.088 s after snapshot attempt and 1.174 s before completion; post-snapshot marker was absent | [run2 JSONL seq 28](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L28), [seq 29](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L29), [seq 49](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L49); [timeline derivation](docs/staleness-analysis.md#timeline-anchors) |
+| warm resume preserved memory/process state, seq 95→98, with same boot/IP evidence | [run2 JSONL seq 97](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L97), [seq 106](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L106), [seq 107](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L107), [seq 108](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L108); [run2 verdict `warmMemoryProof`](evidence/spike-1797198491873-9abf8b2eb6e229d7.verdict.json#L369) |
+| cold resume restored disk but memory stayed frozen at seq 101 with new boot/IP evidence | [run2 JSONL seq 168](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L168), [seq 174](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L174), [seq 183](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L183), [seq 184](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L184), [seq 186](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L186); [run2 verdict `coldMemoryProof`](evidence/spike-1797198491873-9abf8b2eb6e229d7.verdict.json#L528) |
+| stop snapshots were within 0.14-0.22 s of newest surviving stream writes | [stop timing analysis](docs/staleness-analysis.md#2-stop-snapshot-timing-and-contiguity); [run2 JSONL seq 59](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L59), [seq 83](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L83), [seq 109](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L109), [seq 187](evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl#L187) |
+| plain-stop latency varied from 3.45 s to 16.3 s | [run1 verdict `plainStopMs`](evidence/spike-1797196689634-7389fcdf0275dae9.verdict.json#L119); [run2 verdict `plainStopMs`](evidence/spike-1797198491873-9abf8b2eb6e229d7.verdict.json#L234); [variance analysis](docs/staleness-analysis.md#4-lifecycle-timing-cadencevariance-n2-where-available) |
+| event-log integrity is SHA-256 verifiable | [run1 manifest](evidence/spike-1797196689634-7389fcdf0275dae9.manifest.json); [run2 manifest](evidence/spike-1797198491873-9abf8b2eb6e229d7.manifest.json); [verification instructions](evidence/README.md#how-to-verify-claims-against-the-events) |
 
 ## Verify evidence integrity
 
-Each published event log has a manifest containing its SHA-256 digest. Verify a bundle with:
+Each published event log has a manifest containing its SHA-256 digest:
 
 ```bash
 shasum -a 256 evidence/spike-1797198491873-9abf8b2eb6e229d7.jsonl
 ```
 
-Compare the output with `sha256` in `evidence/spike-1797198491873-9abf8b2eb6e229d7.manifest.json`. Expected digests:
+Compare the output with `sha256` in the matching manifest. Expected digests:
 
 | run | events | evidence SHA-256 |
 |---|---:|---|
 | `spike-1797196689634-7389fcdf0275dae9` | 178 | `4850553d605a8e310853ebec6410dafbe66c8fa8f19ccbc5f79a6b3384f151d9` |
 | `spike-1797198491873-9abf8b2eb6e229d7` | 204 | `8f41fdb282971f09f42f4d0b1687874f80a843bc8054cde50c2b9a280a8d2f34` |
 
-The event logs are sanitized. IPs, account identifiers, hostnames, tokens, cookies, session material, local paths, and secret-shaped values are redacted or pseudonymized. IP and host pseudonyms preserve equality within a run, not across runs. See [evidence/README.md](evidence/README.md) before interpreting identity evidence.
+The event logs are sanitized. IPs, account identifiers, hostnames, tokens, cookies, session material, local paths, and secret-shaped values are redacted or pseudonymized. IP and host pseudonyms preserve equality within a run, not across runs. Read [evidence/README.md](evidence/README.md) before interpreting identity evidence.
 
 ## Caveats
 
-- The decisive fork outcomes are n=1 each: one success, one failure. Lifecycle timing is generally n=2. This is not a distribution, percentile, or SLA measurement.
+- The decisive fork outcomes are n=1 per arm: one success, one failure. Lifecycle timing is generally n=2. This is not a distribution, percentile, or SLA measurement.
 - Measurements used a trial account, small machines, one image/machine-size/workload combination, and one write intensity. The image digest/version was not captured.
-- The platform was measured as a black box. No claim is made about internal implementation, only externally observable behavior in these runs.
+- The platform was measured as a black box. Claims cover externally observable behavior in these runs, not internal implementation.
 - Some timing comparisons mix sandbox-write timestamps with control-plane timestamps. Clock skew is not fully estimated.
 - Fork-created stream staleness is cadence-bound inference, not exact per-record measurement. The direct memory anchor is exact for the compared records but not exactly the creation instant.
-- Contiguous stream prefixes cannot distinguish a lossless stop snapshot from a truncated tail. Tail loss is neither proved nor excluded.
-- Readiness probes and polling can affect the system being measured.
+- Contiguous stream prefixes cannot distinguish a lossless stop snapshot from a truncated tail. Readiness probes and polling can also affect the measured system.
 
-## License and standing
+## Citation
 
-No license file is currently distributed with this repository. Independent measurement artifact; not affiliated with, sponsored by, or endorsed by Boat.dev.
+```bibtex
+@misc{sapalidis2026boatminutegap,
+  author = {Sapalidis, Nikolas},
+  title = {The Minute Gap Is Fork Availability, Not Data Staleness},
+  year = {2026},
+  url = {https://github.com/nikolas-sapa/boat-minute-gap},
+  note = {Black-box measurement artifact for Boat sandbox fork, stop, and resume semantics}
+}
+```
+
+## Independence and license
+
+Independent measurement artifact; not affiliated with, sponsored by, or endorsed by Boat.dev.
+
+No license file is currently distributed with this repository.
