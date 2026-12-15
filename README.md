@@ -1,6 +1,6 @@
 # Boat Minute Gap
 
-[![Interactive atlas](https://img.shields.io/badge/interactive-atlas-006BFF?style=flat-square)](https://boat-fork-survival-atlas.lovable.app)
+[![Interactive atlas](https://img.shields.io/badge/interactive-atlas-006BFF?style=flat-square)](https://nikolas-sapa.github.io/boat-minute-gap/)
 [![Evidence](https://img.shields.io/badge/evidence-sha256%20verified-006BFF?style=flat-square)](evidence/)
 [![Tests](https://img.shields.io/badge/tests-38%2F38%20passing-006BFF?style=flat-square)](#reproduce)
 
