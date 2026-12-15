@@ -12,6 +12,8 @@ const outputPath = path.join(root, 'docs', 'staleness-analysis.md');
 const measurementRuns = [
   ['run1', 'spike-1797196689634-7389fcdf0275dae9'],
   ['run2', 'spike-1797198491873-9abf8b2eb6e229d7'],
+  ['run3', 'spike-1797320547113-172e581a4bead0ed'],
+  ['run4', 'spike-1797321278040-035b0c47660527f7'],
 ];
 
 const runDefs = measurementRuns.map(([label, runId]) => ({
@@ -315,7 +317,6 @@ function loadRun(def) {
 
 const runs = runDefs.map(loadRun);
 const run1 = runs[0];
-const run2 = runs[1];
 
 function runningForkAnalysis(run) {
   const rows = run.rows;
@@ -331,7 +332,7 @@ function runningForkAnalysis(run) {
     memory2: findEvent(rows, 'memory_proof_summary', 'running-fork-alive-sample-2'),
     markerProbe: findEvent(rows, 'path_probe', 'running-fork'),
   };
-  if (!events.snapshot || !events.preMemory || !events.stream || !events.memory1) return { available: false, events };
+  if (!events.snapshot || !events.preMemory || !events.stream || !events.memory1 || !events.memory2 || !events.request || !events.accepted || !events.ready) return { available: false, events };
   const forkStream = summary(events.stream);
   const forkMemory = summary(events.memory1);
   const preMemory = summary(events.preMemory);
@@ -395,22 +396,26 @@ function runningForkAnalysis(run) {
   };
 }
 
-const rf = runningForkAnalysis(run2);
+const forkAnalyses = new Map(runs.map((run) => [run.label, runningForkAnalysis(run)]));
+const successfulForks = runs.map((run) => ({ run, rf: forkAnalyses.get(run.label) })).filter(({ rf }) => rf?.available);
 const run1SnapshotMiss = findEvent(run1.rows, 'background_snapshot_not_observed', 'running-fork');
 const run1ForkError = run1.rows.find((row) => row.event === 'error' && row.arm === 'running-fork' && row.details?.phase === 'fork_stream');
 
-function timingStatsRow(key, run1Value, run2Value) {
-  const values = [run1Value, run2Value].filter((value) => typeof value === 'number');
-  const mean = values.reduce((acc, value) => acc + value, 0) / values.length;
-  const range = values.length > 1 ? Math.max(...values) - Math.min(...values) : null;
-  const sampleVariance = values.length > 1 ? values.reduce((acc, value) => acc + (value - mean) ** 2, 0) / (values.length - 1) : null;
+function numericValues(values) {
+  return values.filter((value) => typeof value === 'number' && Number.isFinite(value));
+}
+
+function statsFor(values) {
+  const xs = numericValues(values);
+  const mean = xs.reduce((acc, value) => acc + value, 0) / xs.length;
+  const range = xs.length > 1 ? Math.max(...xs) - Math.min(...xs) : null;
+  const sampleVariance = xs.length > 1 ? xs.reduce((acc, value) => acc + (value - mean) ** 2, 0) / (xs.length - 1) : null;
   const sampleStd = sampleVariance == null ? null : Math.sqrt(sampleVariance);
   return {
-    key,
-    run1: run1Value,
-    run2: run2Value,
-    n: values.length,
+    n: xs.length,
     mean,
+    min: xs.length ? Math.min(...xs) : null,
+    max: xs.length ? Math.max(...xs) : null,
     range,
     sampleVariance,
     sampleStd,
@@ -418,27 +423,72 @@ function timingStatsRow(key, run1Value, run2Value) {
   };
 }
 
+function timingStatsRow(key, values) {
+  return { key, values, ...statsFor(values) };
+}
+
+function valueList(values, formatter = fmtMs) {
+  return values.map((value, index) => `${runs[index].label} ${formatter(value)}`).join('; ');
+}
+
+function statRangeText(values, formatter = fmtMs) {
+  const stats = statsFor(values);
+  if (!stats.n) return 'n/a';
+  if (stats.n === 1) return formatter(stats.min);
+  return `${formatter(stats.min)}–${formatter(stats.max)}`;
+}
+
+function createdBoundary(rf) {
+  return rf.boundaries.find((row) => row.label === 'fork created/accepted');
+}
+
+function completedBoundary(rf) {
+  return rf.boundaries.find((row) => row.label === 'snapshot completed (control plane)');
+}
+
+function forkComparisonRow(run, rf) {
+  const created = createdBoundary(rf);
+  return {
+    run,
+    outcome: 'success on first attempt',
+    snapshotWaitMs: run.measurements.runningForkSnapshotWait?.waitedMs ?? rf.events.snapshot.latencyMs,
+    forkableAfterMs: run.measurements.runningFork?.forkableAfterMs ?? null,
+    requestToReadyS: secondsIsoDiff(rf.events.ready.ts, rf.events.request.ts),
+    directMemory: `${rf.directMemorySeqGap} records / ${fmtS(rf.directMemoryWallGapS)}`,
+    createdMemory: `${created.memoryGap} records / ${created.memoryNominal} nominal`,
+    createdStream: `${created.streamGap} records / ${created.streamNominal} nominal`,
+    creationAges: `${fmtS(created.memoryBoundaryAge)} memory / ${fmtS(created.streamBoundaryAge)} stream`,
+    memoryFrozen: `${rf.forkMemory.last_seq}→${summary(rf.events.memory2).last_seq}`,
+    markerAbsent: rf.markerExistsInFork === false,
+  };
+}
+
+const forkComparison = successfulForks.map(({ run, rf }) => forkComparisonRow(run, rf));
+
 function lifecycleTable() {
-  const rowsOut = [];
-  const keys = ['createReadyMs', 'plainStopMs', 'warmResumeReadyMs', 'coldResumeReadyMs'];
-  for (const key of keys) rowsOut.push(timingStatsRow(key, run1.measurements[key], run2.measurements[key]));
-  rowsOut.push(timingStatsRow('secondPlainStopMs (raw)', run1.events.coldPlainStopped?.latencyMs, run2.events.coldPlainStopped?.latencyMs));
-  rowsOut.push({
-    key: 'forkableAfterMs',
-    run1: null,
-    run2: run2.measurements.runningFork?.forkableAfterMs ?? null,
-    n: 1,
-    mean: run2.measurements.runningFork?.forkableAfterMs ?? null,
-    range: null,
-    sampleVariance: null,
-    sampleStd: null,
-    cv: null,
-  });
-  return rowsOut;
+  const definitions = [
+    ['createReadyMs', (m) => m.createReadyMs],
+    ['createFirstCommandMs', (m) => m.createFirstCommandMs],
+    ['freshCreateSlowCommandMs', (m) => m['fresh-create-readiness']?.slowCommandLatencyMs],
+    ['plainStopMs', (m) => m.plainStopMs],
+    ['warmResumeReadyMs', (m) => m.warmResumeReadyMs],
+    ['warmFirstCommandMs', (m) => m.warmFirstCommandMs],
+    ['warmReadinessSuiteMs', (m) => m['warm-resume-readinessSuite']?.totalMs],
+    ['coldResumeReadyMs', (m) => m.coldResumeReadyMs],
+    ['coldFirstCommandMs', (m) => m.coldFirstCommandMs],
+    ['coldReadinessSuiteMs', (m) => m['cold-resume-readinessSuite']?.totalMs],
+    ['secondPlainStopMs (raw)', null],
+    ['forkableAfterMs', (m) => m.runningFork?.forkableAfterMs],
+    ['runningForkFirstCommandMs', (m) => m['running-fork-firstCommandMs']],
+    ['runningForkReadinessSuiteMs', (m) => m['running-fork-readinessSuite']?.totalMs],
+  ];
+  return definitions.map(([key, read]) => timingStatsRow(key, runs.map((run) => read ? read(run.measurements) : run.events.coldPlainStopped?.latencyMs)));
 }
 
 const lifecycleRows = lifecycleTable();
 const plainStopLifecycle = lifecycleRows.find((row) => row.key === 'plainStopMs');
+const warmReadyLifecycle = lifecycleRows.find((row) => row.key === 'warmResumeReadyMs');
+const coldReadyLifecycle = lifecycleRows.find((row) => row.key === 'coldResumeReadyMs');
 const controlPlaneFirstStopIntervals = runs.map((run) => controlPlaneStopIntervalSeconds(run.events.plainStopped, run.events.plainStopAccepted));
 
 function verificationRows(run) {
@@ -471,6 +521,77 @@ function verificationRows(run) {
   }).filter((row) => row.event);
 }
 
+function memorySamplePair(run, prefix, fallbackArm) {
+  const first = findEvent(run.rows, 'memory_proof_summary', `${prefix}-alive-sample-1`) ?? (fallbackArm ? findEvent(run.rows, 'memory_proof_summary', fallbackArm) : null);
+  const second = findEvent(run.rows, 'memory_proof_summary', `${prefix}-alive-sample-2`);
+  return { first, second, firstSummary: summary(first), secondSummary: summary(second) };
+}
+
+function memoryPairText(run, prefix, fallbackArm) {
+  const pair = memorySamplePair(run, prefix, fallbackArm);
+  if (!pair.firstSummary) return { text: 'not measured', citations: 'n/a', delta: null };
+  if (!pair.secondSummary) return { text: `single sample seq ${pair.firstSummary.last_seq} (confounded legacy design)`, citations: cite(run, pair.first), delta: null };
+  const delta = pair.secondSummary.last_seq - pair.firstSummary.last_seq;
+  return {
+    text: `${pair.firstSummary.last_seq}→${pair.secondSummary.last_seq} (delta ${delta}); process ${delta > 0 ? 'alive' : 'not alive'}`,
+    citations: `${cite(run, pair.first)}; ${cite(run, pair.second)}`,
+    delta,
+  };
+}
+
+function addRunningForkDetail(run, rf, includeLegacyAnchors) {
+  if (includeLegacyAnchors) {
+    add('<a id="timeline-anchors"></a>');
+    add('<a id="directly-measured-memory-alignment"></a>');
+    add('<a id="cadence-bound-alignment-at-lifecycle-boundaries"></a>');
+    add('');
+  }
+  add(`### Successful running-fork staleness: ${run.label}`);
+  add('');
+  add('#### Timeline anchors');
+  add('');
+  add('| anchor | time/value | citation |');
+  add('|---|---:|---|');
+  add(`| stream writer start command | startedAt ${run.streamStarted?.details?.result?.jsonLines?.[0]?.startedAt ?? 'n/a'}; nominal interval ${run.streamNominalMs} ms | ${cite(run, run.streamStarted)} |`);
+  add(`| background snapshot attempt | ${rf.events.snapshot.details.attemptAt} | ${cite(run, rf.events.snapshot)} |`);
+  add(`| background snapshot completed | ${rf.events.snapshot.details.completedAt} | ${cite(run, rf.events.snapshot)} |`);
+  add(`| snapshot attempt→completion duration | ${fmtS(secondsIsoDiff(rf.events.snapshot.details.completedAt, rf.events.snapshot.details.attemptAt))} | same event |`);
+  add(`| post-snapshot marker write | ${isoNs(rf.markerWallNs)} embedded wall; exists in fork = ${rf.markerExistsInFork} (therefore absent) | ${cite(run, rf.events.marker)}; ${cite(run, rf.events.markerProbe)} |`);
+  add(`| pre-fork source memory summary | last_seq ${rf.preMemory.last_seq}, last write ${isoNs(rf.preMemory.last_wall_ns)} | ${cite(run, rf.events.preMemory)} |`);
+  add(`| fork requested / created / ready | ${rf.events.request.ts} / ${rf.events.accepted.ts} / ${rf.events.ready.ts} | ${cite(run, rf.events.request)}; ${cite(run, rf.events.accepted)}; ${cite(run, rf.events.ready)} |`);
+  add(`| fork stream summary | records ${rf.forkStream.records}, seq ${rf.forkStream.first_seq}..${rf.forkStream.last_seq}, contiguous=${rf.forkStream.contiguous}, last write ${isoNs(rf.forkStream.last_wall_ns)} | ${cite(run, rf.events.stream)} |`);
+  add(`| fork memory samples | last_seq ${rf.forkMemory.last_seq} then ${summary(rf.events.memory2).last_seq}; frozen delta ${rf.memoryFrozenDelta}; last write ${isoNs(rf.forkMemory.last_wall_ns)} | ${cite(run, rf.events.memory1)}; ${cite(run, rf.events.memory2)} |`);
+  add('');
+  add(`Snapshot-window placement: the newest surviving stream write is ${fmtS((rf.forkStream.last_wall_ns / 1e6 - Date.parse(rf.events.snapshot.details.attemptAt)) / 1000)} **after** the reported snapshot attempt and ${fmtS(secondsIsoMinusNs(rf.events.snapshot.details.completedAt, rf.forkStream.last_wall_ns))} **before** reported completion. For memory the same placement is ${fmtS((rf.forkMemory.last_wall_ns / 1e6 - Date.parse(rf.events.snapshot.details.attemptAt)) / 1000)} after attempt and ${fmtS(secondsIsoMinusNs(rf.events.snapshot.details.completedAt, rf.forkMemory.last_wall_ns))} before completion. Thus the effective background-snapshot data cut falls inside the ${fmtS(secondsIsoDiff(rf.events.snapshot.details.completedAt, rf.events.snapshot.details.attemptAt))} attempt→completion window. The newest memory write is ${fmtS(secondsNsDelta(rf.forkMemory.last_wall_ns, rf.forkStream.last_wall_ns))} newer than the newest stream write, but the different 100 ms/500 ms cadence phases mean this small offset is not evidence for or against a file-atomic cut. This uses mixed sandbox/control-plane clocks and is therefore an operational heuristic, not a proof of internal snapshot ordering.`);
+  add('');
+  add('#### Directly measured memory alignment');
+  add('');
+  add(`At the pre-fork source memory summary, source memory was at seq ${rf.preMemory.last_seq} while the fork contained through seq ${rf.forkMemory.last_seq}: **${rf.directMemorySeqGap} records**. The embedded write timestamps differ by **${fmtS(rf.directMemoryWallGapS, 6)}** (${isoNs(rf.forkMemory.last_wall_ns)} vs ${isoNs(rf.preMemory.last_wall_ns)}). At the memory writer's nominal ${run.memoryNominalMs} ms cadence, ${rf.directMemorySeqGap} records is **${(rf.directMemorySeqGap * run.memoryNominalMs / 1000).toFixed(1)} s**. This is the cleanest exact staleness measurement because both timestamps were written by the same memory-proof process on the source clock.`);
+  add('');
+  add('There was **no pre-fork source stream summary**. The first stream summary in the running-fork arm is from the fork itself, so exact stream sequence alignment at fork creation is not present as a direct measurement.');
+  add('');
+  add('#### Cadence-bound alignment at lifecycle boundaries');
+  add('');
+  add(`Method: stream seq ${rf.streamAnchor.aSeq} at ${isoNs(rf.streamAnchor.aNs)} and seq ${rf.streamAnchor.bSeq} at ${isoNs(rf.streamAnchor.bNs)} bracket the fork-creation interval with no stop in between; memory seq ${rf.memoryAnchor.aSeq} at ${isoNs(rf.memoryAnchor.aNs)} and seq ${rf.memoryAnchor.bSeq} at ${isoNs(rf.memoryAnchor.bNs)} do the same. The fixture stamps \`wall_ns\` before write+fsync+readback and then sleeps for the nominal interval, so the next record timestamp is normally nominal-sleep plus positive post-write work later, assuming no wall-clock adjustment. That yields narrow earliest/latest write windows for intermediate records. Average observed periods across these brackets were ${fmtMs(rf.avgStreamPeriodMs, 4)} per stream record and ${fmtMs(rf.avgMemoryPeriodMs, 4)} per memory record, including fsync/readback overhead. This is an inference method, not per-record measurement.`);
+  add('');
+  add('| boundary | source memory seq | memory seq missing from fork | memory write-time span missing | source stream seq | stream seq missing from fork | stream write-time span missing | newest surviving write age at boundary (stream / memory) |');
+  add('|---|---:|---:|---:|---:|---:|---:|---:|');
+  for (const row of rf.boundaries) {
+    add(`| ${row.label} (${row.iso}) | ${seqRangeText(row.memoryWindow)} | ${row.memoryGap} (${row.memoryNominal} nominal) | ${rangeText(row.memoryWallRange)} | ${seqRangeText(row.streamWindow)} | ${row.streamGap} (${row.streamNominal} nominal) | ${rangeText(row.streamWallRange)} | ${fmtS(row.streamBoundaryAge)} / ${fmtS(row.memoryBoundaryAge)} |`);
+  }
+  add('');
+  const created = createdBoundary(rf);
+  const completed = completedBoundary(rf);
+  add('The `fork_accepted` output line does not carry a remote creation timestamp; the creation time used below is the harness event timestamp when that `created` line was observed. The request and ready rows are included as sensitivity bounds.');
+  add('');
+  add(`Interpretation at **fork created/accepted** (${created.iso}, ${created.citation}): memory staleness is cadence-bound at **seq gap ${created.memoryGap}** (**${created.memoryNominal} nominal**, write-time span ${rangeText(created.memoryWallRange)}); stream staleness is **seq gap ${created.streamGap}** (**${created.streamNominal} nominal**, write-time span ${rangeText(created.streamWallRange)}). The newest surviving stream write was already ${fmtS(created.streamBoundaryAge)} old at the creation boundary and the newest surviving memory write ${fmtS(created.memoryBoundaryAge)} old, but those boundary ages include the partial cadence interval after the source's newest write and use cross-clock timestamps.`);
+  add('');
+  add(`At control-plane snapshot completion (${completed.iso}), the same bounds imply source memory seq ${seqRangeText(completed.memoryWindow)} and stream seq ${seqRangeText(completed.streamWindow)}, while the fork contains memory seq ${rf.forkMemory.last_seq} and stream seq ${rf.forkStream.last_seq}. Thus records written **before the reported completion timestamp** were absent from the fork: about ${completed.memoryGap} memory records and ${completed.streamGap} stream records. Equivalently, the newest surviving stream/memory writes were ${fmtS(completed.streamBoundaryAge)} / ${fmtS(completed.memoryBoundaryAge)} older than completion. This is evidence that the snapshot's data cut is not the completion timestamp; it is not evidence of a minute-scale cut in this successful sample.`);
+  add('');
+  add(`Control validation: the post-snapshot marker was written at ${isoNs(rf.markerWallNs)}, after the harness observed completion, and was absent from the fork (${cite(run, rf.events.markerProbe)}). The memory-proof process did not resume in the fork: two samples ${fmtS(secondsIsoDiff(rf.events.memory2.ts, rf.events.memory1.ts))} apart both ended at seq ${rf.forkMemory.last_seq} (${cite(run, rf.events.memory1)}; ${cite(run, rf.events.memory2)}).`);
+  add('');
+}
+
 const lines = [];
 function add(line = '') {
   lines.push(line);
@@ -497,83 +618,52 @@ add('## Summary table');
 add('');
 add('| question | quantitative answer | confidence boundary |');
 add('|---|---:|---|');
-if (rf.available) {
-  const created = rf.boundaries.find((row) => row.label === 'fork created/accepted');
-  add(`| running-fork memory staleness, directly measured anchor | ${rf.directMemorySeqGap} records = ${fmtS(rf.directMemoryWallGapS)} of embedded-write time; ${(rf.directMemorySeqGap * run2.memoryNominalMs / 1000).toFixed(1)} s nominal | exact for pre-fork source seq ${rf.preMemory.last_seq} vs fork seq ${rf.forkMemory.last_seq}; not exactly fork creation |`);
-  add(`| running-fork staleness at fork created/accepted | memory seq gap ${created.memoryGap} (${created.memoryNominal} nominal); stream seq gap ${created.streamGap} (${created.streamNominal} nominal) | cadence-bound inference, because no source stream summary or per-record timestamps exist at creation |`);
-  add(`| newest running-fork writes age at fork creation | stream ${fmtS(created.streamBoundaryAge)}; memory ${fmtS(created.memoryBoundaryAge)} | embedded sandbox write timestamp vs control-plane/harness creation timestamp; clock-skew heuristic |`);
-  add(`| running-fork snapshot-cut placement | newest surviving writes are ${fmtS((rf.forkStream.last_wall_ns / 1e6 - Date.parse(rf.events.snapshot.details.attemptAt)) / 1000)} stream / ${fmtS((rf.forkMemory.last_wall_ns / 1e6 - Date.parse(rf.events.snapshot.details.attemptAt)) / 1000)} memory after attempt, and ${fmtS(secondsIsoMinusNs(rf.events.snapshot.details.completedAt, rf.forkStream.last_wall_ns))} stream / ${fmtS(secondsIsoMinusNs(rf.events.snapshot.details.completedAt, rf.forkMemory.last_wall_ns))} memory before completion | effective cut inside snapshot window; cross-clock heuristic |`);
-} else {
-  add('| running-fork staleness | unavailable | no successful running fork in run2 artifact |');
-}
+const directMemoryAnswers = successfulForks.map(({ run, rf }) => `${run.label} ${rf.directMemorySeqGap} records / ${fmtS(rf.directMemoryWallGapS)}`).join('; ');
+const createdMemoryAnswers = successfulForks.map(({ run, rf }) => {
+  const created = createdBoundary(rf);
+  return `${run.label} memory ${created.memoryGap} (${created.memoryNominal}), stream ${created.streamGap} (${created.streamNominal})`;
+}).join('; ');
+const forkableValues = successfulForks.map(({ run }) => run.measurements.runningFork?.forkableAfterMs);
+const snapshotWaitValues = successfulForks.map(({ run }) => run.measurements.runningForkSnapshotWait?.waitedMs);
+add(`| running-fork availability | 1 failure / 4 runs: run1 no qualifying completed snapshot after ${fmtS(run1SnapshotMiss.latencyMs / 1000)} and HTTP ${run1ForkError.details.line.status}; 3 first-attempt successes with artifact timers ${statRangeText(forkableValues)} and successful snapshot waits ${statRangeText(snapshotWaitValues)} | outcome count only; not a failure-rate distribution |`);
+add(`| running-fork memory staleness, directly measured anchor | ${directMemoryAnswers} | exact for pre-fork source sample vs fork memory sample; not exactly fork creation |`);
+add(`| running-fork staleness at fork created/accepted | ${createdMemoryAnswers} | cadence-bound inference, because no source stream summary or per-record timestamps exist at creation |`);
 const firstStopRows = runs.map((run) => streamRow(run, 'first plain stop → stopped fork', run.events.prePlainStream, run.events.stoppedForkStream, run.events.plainStopped, run.streamNominalMs, run.events.plainStopAccepted));
 const secondStopRows = runs.map((run) => streamRow(run, 'second plain stop → cold resume', run.events.warmStream, run.events.coldStream, run.events.coldPlainStopped, run.streamNominalMs, run.events.coldPlainStopAccepted));
 const memorySecondStopRows = runs.map((run) => memoryStopRow(run, run.events.preColdMemory, run.events.coldMemory1, run.events.coldPlainStopped, run.memoryNominalMs, run.events.coldPlainStopAccepted));
-const firstAges = firstStopRows.map((row) => row.writeToAttempt);
-const secondAges = secondStopRows.map((row) => row.writeToAttempt);
-add(`| first-stop newest surviving stream write vs snapshot attempt | ${firstAges.map((value) => fmtS(value)).join(' / ')} (run1/run2) | contiguous prefixes; tail-loss cannot be proved or excluded |`);
-add(`| second-stop newest surviving stream write vs snapshot attempt | ${secondAges.map((value) => fmtS(value)).join(' / ')} (run1/run2) | same prefix/clock caveats |`);
-add(`| second-stop newest surviving memory write vs snapshot attempt | ${memorySecondStopRows.map((row) => fmtS(row.writeToAttempt)).join(' / ')} (run1/run2) | cadence-floor/cross-clock heuristic: run1 no further memory write fits before attempt; run2 at most 1 |`);
-add(`| writer cadence in artifacts | stream nominal ${run2.streamNominalMs} ms (~${(1000 / run2.streamNominalMs).toFixed(1)} Hz); memory nominal ${run2.memoryNominalMs} ms (~${(1000 / run2.memoryNominalMs).toFixed(1)} Hz) | raw start commands contradict the stale “~4 Hz / 250 ms stream” context |`);
-add(`| stop timing spread | plainStopMs run1 ${fmtMs(run1.measurements.plainStopMs)} vs run2 ${fmtMs(run2.measurements.plainStopMs)}; range ${fmtMs(Math.abs(run1.measurements.plainStopMs - run2.measurements.plainStopMs))} | n=2 only |`);
-add(`| boot identity in both runs | warm current boot ID/IP unchanged; cold current boot ID/IP changed | verifier independently reads current boot ID; memory-file \`boot_ids\` alone are not sufficient on cold resume |`);
+add(`| first-stop newest surviving stream write vs snapshot attempt | ${statRangeText(firstStopRows.map((row) => row.writeToAttempt), fmtS)} | contiguous prefixes; tail-loss cannot be proved or excluded |`);
+add(`| second-stop newest surviving stream write vs snapshot attempt | ${statRangeText(secondStopRows.map((row) => row.writeToAttempt), fmtS)} | same prefix/clock caveats |`);
+add(`| second-stop newest surviving memory write vs snapshot attempt | ${statRangeText(memorySecondStopRows.map((row) => row.writeToAttempt), fmtS)} | cadence-floor/cross-clock heuristic; margins are enumerated per run below |`);
+add(`| writer cadence in artifacts | stream nominal ${run1.streamNominalMs} ms (~${(1000 / run1.streamNominalMs).toFixed(1)} Hz); memory nominal ${run1.memoryNominalMs} ms (~${(1000 / run1.memoryNominalMs).toFixed(1)} Hz) in every run | raw start commands contradict the stale “~4 Hz / 250 ms stream” context |`);
+add(`| stop timing spread | plainStopMs n=4 range ${fmtMs(plainStopLifecycle.range)}, mean ${fmtMs(plainStopLifecycle.mean)}, sample stddev ${fmtMs(plainStopLifecycle.sampleStd)} | run1 is the lone slow outlier; still only four samples |`);
+add(`| warm/cold readiness | warm ready n=4 range ${fmtMs(warmReadyLifecycle.range)}, mean ${fmtMs(warmReadyLifecycle.mean)}; cold ready n=4 range ${fmtMs(coldReadyLifecycle.range)}, mean ${fmtMs(coldReadyLifecycle.mean)} | cold distribution is no longer tight: run3 is a 6.042 s outlier |`);
+add(`| boot identity in all four runs | warm current boot ID/IP unchanged; cold current boot ID/IP changed | verifier independently reads current boot ID; memory-file \`boot_ids\` alone are not sufficient on cold resume |`);
 add('');
-add(`The only minute-scale observation is availability, not successful-fork data staleness: run1 never observed a completed background snapshot after ${fmtS(run1SnapshotMiss.latencyMs / 1000)} and its fork failed with HTTP ${run1ForkError.details.line.status} (${cite(run1, run1SnapshotMiss)} and ${cite(run1, run1ForkError)}). In successful run2, measured/inferred data staleness was seconds-scale, not minute-scale.`);
+add(`The only minute-scale observation remains availability, not successful-fork data staleness: run1 never observed a completed background snapshot after ${fmtS(run1SnapshotMiss.latencyMs / 1000)} and its fork failed with HTTP ${run1ForkError.details.line.status} (${cite(run1, run1SnapshotMiss)} and ${cite(run1, run1ForkError)}). Runs 2-4 all forked on the first attempt after shorter snapshot waits, and their measured/inferred data staleness was seconds-scale, not minute-scale. The repetition therefore weakens any “usually unavailable” reading while strengthening the narrower claim that availability is variable and must be treated as conditional.`);
 add('');
-
-add('## 1. Running-fork staleness (run2)');
+add('## 1. Running-fork availability and staleness');
 add('');
-if (!rf.available) {
-  add('Run2 does not contain a successful running-fork arm, so this question cannot be answered from the artifacts.');
-} else {
-  add('### Timeline anchors');
-  add('');
-  add('| anchor | time/value | citation |');
-  add('|---|---:|---|');
-  add(`| stream writer start command | startedAt ${run2.streamStarted?.details?.result?.jsonLines?.[0]?.startedAt ?? 'n/a'}; nominal interval ${run2.streamNominalMs} ms | ${cite(run2, run2.streamStarted)} |`);
-  add(`| background snapshot attempt | ${rf.events.snapshot.details.attemptAt} | ${cite(run2, rf.events.snapshot)} |`);
-  add(`| background snapshot completed | ${rf.events.snapshot.details.completedAt} | ${cite(run2, rf.events.snapshot)} |`);
-  add(`| snapshot attempt→completion duration | ${fmtS((Date.parse(rf.events.snapshot.details.completedAt) - Date.parse(rf.events.snapshot.details.attemptAt)) / 1000)} | same event |`);
-  add(`| post-snapshot marker write | ${isoNs(rf.markerWallNs)} embedded wall; exists in fork = ${rf.markerExistsInFork} (therefore absent) | ${cite(run2, rf.events.marker)}; ${cite(run2, rf.events.markerProbe)} |`);
-  add(`| pre-fork source memory summary | last_seq ${rf.preMemory.last_seq}, last write ${isoNs(rf.preMemory.last_wall_ns)} | ${cite(run2, rf.events.preMemory)} |`);
-  add(`| fork requested / created / ready | ${rf.events.request.ts} / ${rf.events.accepted.ts} / ${rf.events.ready.ts} | ${cite(run2, rf.events.request)}; ${cite(run2, rf.events.accepted)}; ${cite(run2, rf.events.ready)} |`);
-  add(`| fork stream summary | records ${rf.forkStream.records}, seq ${rf.forkStream.first_seq}..${rf.forkStream.last_seq}, contiguous=${rf.forkStream.contiguous}, last write ${isoNs(rf.forkStream.last_wall_ns)} | ${cite(run2, rf.events.stream)} |`);
-  add(`| fork memory samples | last_seq ${rf.forkMemory.last_seq} then ${summary(rf.events.memory2).last_seq}; frozen delta ${rf.memoryFrozenDelta}; last write ${isoNs(rf.forkMemory.last_wall_ns)} | ${cite(run2, rf.events.memory1)}; ${cite(run2, rf.events.memory2)} |`);
-  add('');
-  add(`Snapshot-window placement: the newest surviving stream write is ${fmtS((rf.forkStream.last_wall_ns / 1e6 - Date.parse(rf.events.snapshot.details.attemptAt)) / 1000)} **after** the reported snapshot attempt and ${fmtS(secondsIsoMinusNs(rf.events.snapshot.details.completedAt, rf.forkStream.last_wall_ns))} **before** reported completion. For memory the same placement is ${fmtS((rf.forkMemory.last_wall_ns / 1e6 - Date.parse(rf.events.snapshot.details.attemptAt)) / 1000)} after attempt and ${fmtS(secondsIsoMinusNs(rf.events.snapshot.details.completedAt, rf.forkMemory.last_wall_ns))} before completion. Thus the effective background-snapshot data cut falls inside the ${fmtS(secondsIsoDiff(rf.events.snapshot.details.completedAt, rf.events.snapshot.details.attemptAt))} attempt→completion window, much closer to completion than attempt in this sample. The newest memory write is ${fmtS(secondsNsDelta(rf.forkMemory.last_wall_ns, rf.forkStream.last_wall_ns))} newer than the newest stream write, but the different 100 ms/500 ms cadence phases mean this small offset is not evidence for or against a file-atomic cut. This uses mixed sandbox/control-plane clocks and is therefore an operational heuristic, not a proof of internal snapshot ordering.`);
-  add('');
-  add('### Directly measured memory alignment');
-  add('');
-  add(`At the pre-fork source memory summary, source memory was at seq ${rf.preMemory.last_seq} while the fork contained through seq ${rf.forkMemory.last_seq}: **${rf.directMemorySeqGap} records**. The embedded write timestamps differ by **${fmtS(rf.directMemoryWallGapS, 6)}** (${isoNs(rf.forkMemory.last_wall_ns)} vs ${isoNs(rf.preMemory.last_wall_ns)}). At the memory writer's nominal ${run2.memoryNominalMs} ms cadence, 3 records is **${(rf.directMemorySeqGap * run2.memoryNominalMs / 1000).toFixed(1)} s**. This is the cleanest exact staleness measurement because both timestamps were written by the same memory-proof process on the source clock.`);
-  add('');
-  add('There was **no pre-fork source stream summary**. The first stream summary in the running-fork arm is from the fork itself, so exact stream sequence alignment at fork creation is not present as a direct measurement.');
-  add('');
-  add('### Cadence-bound alignment at lifecycle boundaries');
-  add('');
-  add(`Method: stream seq ${rf.streamAnchor.aSeq} at ${isoNs(rf.streamAnchor.aNs)} and seq ${rf.streamAnchor.bSeq} at ${isoNs(rf.streamAnchor.bNs)} bracket the fork-creation interval with no stop in between; memory seq ${rf.memoryAnchor.aSeq} at ${isoNs(rf.memoryAnchor.aNs)} and seq ${rf.memoryAnchor.bSeq} at ${isoNs(rf.memoryAnchor.bNs)} do the same. The fixture stamps \`wall_ns\` before write+fsync+readback and then sleeps for the nominal interval, so the next record timestamp is normally nominal-sleep plus positive post-write work later, assuming no wall-clock adjustment. That yields narrow earliest/latest write windows for intermediate records. Average observed periods across these brackets were ${fmtMs(rf.avgStreamPeriodMs, 4)} per stream record and ${fmtMs(rf.avgMemoryPeriodMs, 4)} per memory record, including fsync/readback overhead. This is an inference method, not per-record measurement.`);
-  add('');
-  add('| boundary | source memory seq | memory seq missing from fork | memory write-time span missing | source stream seq | stream seq missing from fork | stream write-time span missing | newest surviving write age at boundary (stream / memory) |');
-  add('|---|---:|---:|---:|---:|---:|---:|---:|');
-  for (const row of rf.boundaries) {
-    add(`| ${row.label} (${row.iso}) | ${seqRangeText(row.memoryWindow)} | ${row.memoryGap} (${row.memoryNominal} nominal) | ${rangeText(row.memoryWallRange)} | ${seqRangeText(row.streamWindow)} | ${row.streamGap} (${row.streamNominal} nominal) | ${rangeText(row.streamWallRange)} | ${fmtS(row.streamBoundaryAge)} / ${fmtS(row.memoryBoundaryAge)} |`);
-  }
-  add('');
-  const created = rf.boundaries.find((row) => row.label === 'fork created/accepted');
-  const completed = rf.boundaries.find((row) => row.label === 'snapshot completed (control plane)');
-  add('The `fork_accepted` output line does not carry a remote creation timestamp; the creation time used below is the harness event timestamp when that `created` line was observed. The request and ready rows are included as sensitivity bounds.');
-  add('');
-  add(`Interpretation at **fork created/accepted** (${created.iso}, ${created.citation}): memory staleness is cadence-bound at **seq gap ${created.memoryGap}** (**${created.memoryNominal} nominal**, write-time span ${rangeText(created.memoryWallRange)}); stream staleness is **seq gap ${created.streamGap}** (**${created.streamNominal} nominal**, write-time span ${rangeText(created.streamWallRange)}). The newest surviving stream write was already ${fmtS(created.streamBoundaryAge)} old at the creation boundary and the newest surviving memory write ${fmtS(created.memoryBoundaryAge)} old, but those boundary ages include the partial cadence interval after the source's newest write and use cross-clock timestamps.`);
-  add('');
-  add(`At control-plane snapshot completion (${completed.iso}), the same bounds imply source memory seq ${seqRangeText(completed.memoryWindow)} and stream seq ${seqRangeText(completed.streamWindow)}, while the fork contains memory seq ${rf.forkMemory.last_seq} and stream seq ${rf.forkStream.last_seq}. Thus records written **before the reported completion timestamp** were absent from the fork: about ${completed.memoryGap} memory records and ${completed.streamGap} stream records. Equivalently, the newest surviving stream/memory writes were ${fmtS(completed.streamBoundaryAge)} / ${fmtS(completed.memoryBoundaryAge)} older than completion. This is evidence that the snapshot's data cut is not the completion timestamp; it is not evidence of a minute-scale cut in this successful sample.`);
-  add('');
-  add(`Control validation: the post-snapshot marker was written at ${isoNs(rf.markerWallNs)}, after the harness observed completion, and was absent from the fork (${cite(run2, rf.events.markerProbe)}). The memory-proof process did not resume in the fork: two samples ${fmtS(secondsIsoDiff(rf.events.memory2.ts, rf.events.memory1.ts))} apart both ended at seq ${rf.forkMemory.last_seq} (${cite(run2, rf.events.memory1)}; ${cite(run2, rf.events.memory2)}).`);
-  add('');
-  add('### Run1 contrast: minute-scale snapshot availability, not minute-scale fork staleness');
-  add('');
-  add(`The harness waited for a background snapshot whose control-plane completion timestamp was newer than fixture-write completion (\`afterMs\`). In run1 that cutoff was ${new Date(run1SnapshotMiss.details.afterMs).toISOString()}; after ${run1SnapshotMiss.details.polls} polls and ${fmtS(run1SnapshotMiss.latencyMs / 1000)}, no qualifying completed snapshot was observed (timeout setting ${(run1SnapshotMiss.details.timeoutMs / 1000).toFixed(0)} s). The subsequent fork failed with HTTP ${run1ForkError.details.line.status}: “${run1ForkError.details.line.error}” (${cite(run1, run1SnapshotMiss)}; ${cite(run1, run1ForkError)}).`);
-  add('');
-  add(`In run2 the cutoff was ${new Date(rf.events.snapshot.details.afterMs).toISOString()}; the observed completion timestamp ${rf.events.snapshot.details.completedAt} was ${fmtS((Date.parse(rf.events.snapshot.details.completedAt) - rf.events.snapshot.details.afterMs) / 1000)} later, and the polling loop first observed it ${fmtS(rf.events.snapshot.latencyMs / 1000)} after polling began. Thus the minute-scale effect in this pair is run1's failure to become forkable, not minute-scale data staleness in the successful run2 fork.`);
+add('### Repetition comparison');
+add('');
+add('| run | outcome | snapshot wait | artifact `forkableAfterMs` | raw fork request→ready | direct memory anchor | creation-bound memory gap | creation-bound stream gap | newest write age at creation | post-fork memory | marker control |');
+add('|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|');
+add(`| run1 | failure | no qualifying completed snapshot after ${fmtS(run1SnapshotMiss.latencyMs / 1000)} / ${run1SnapshotMiss.details.polls} polls | n/a; fork failed HTTP ${run1ForkError.details.line.status} | n/a | n/a | n/a | n/a | n/a | n/a | n/a |`);
+for (const row of forkComparison) {
+  add(`| ${row.run.label} | ${row.outcome} | ${fmtMs(row.snapshotWaitMs)} | ${fmtMs(row.forkableAfterMs)} | ${fmtS(row.requestToReadyS)} | ${row.directMemory} | ${row.createdMemory} | ${row.createdStream} | ${row.creationAges} | ${row.memoryFrozen} | ${row.markerAbsent ? 'absent as required' : 'control failed/missing'} |`);
 }
+add('');
+add('Citation key for the successful rows: run2 snapshot seq 28, pre-fork memory seq 30, fork request/accept/ready seq 32/33/37, stream/memory/marker seq 46/47/48/49; run3 seq 28/30/32/33/36 and 45/46/47/48; run4 seq 28/30/32/33/37 and 46/47/48/49. The exact event objects are in the per-run JSONL files; sequence numbers are stable because the logs are append-only.');
+add('');
+add('The artifact-defined timer starts before snapshot waiting and includes subsequent fork creation/readiness and verification work. It is useful as a run-level “time until the arm could complete” measurement, not as raw fork API latency. Raw request→ready latency is much smaller because the snapshot wait has already completed by request time.');
+add('');
+for (const [index, { run, rf }] of successfulForks.entries()) {
+  addRunningForkDetail(run, rf, index === 0);
+}
+add('### Run1 contrast: minute-scale snapshot availability, not minute-scale fork staleness');
+add('');
+add(`The harness waited for a background snapshot whose control-plane completion timestamp was newer than fixture-write completion (\`afterMs\`). In run1 that cutoff was ${new Date(run1SnapshotMiss.details.afterMs).toISOString()}; after ${run1SnapshotMiss.details.polls} polls and ${fmtS(run1SnapshotMiss.latencyMs / 1000)}, no qualifying completed snapshot was observed (timeout setting ${(run1SnapshotMiss.details.timeoutMs / 1000).toFixed(0)} s). The subsequent fork failed with HTTP ${run1ForkError.details.line.status}: “${run1ForkError.details.line.error}” (${cite(run1, run1SnapshotMiss)}; ${cite(run1, run1ForkError)}).`);
+add('');
+add(`In the three successful repetitions, qualifying snapshots were first observed ${successfulForks.map(({ run, rf }) => `${run.label} after ${fmtS(rf.events.snapshot.latencyMs / 1000)}`).join('; ')}. Thus the minute-scale effect in these four runs is the single run1 failure to become forkable, not minute-scale data staleness in any successful fork. That is evidence of availability variance, not enough evidence to estimate an availability probability.`);
 add('');
 
 add('## 2. Stop snapshot timing and contiguity');
@@ -590,10 +680,10 @@ for (const row of [...firstStopRows, ...secondStopRows]) {
 add('');
 add('Findings:');
 add('');
-add('- First plain stop: the stopped fork is fresher than the pre-stop sample by 20 records/2.095 s in run1 and 12 records/1.217 s in run2. Writes after the pre-stop measurement therefore did enter the stop snapshot.');
-add(`- Control-plane stop \`requestedAt\` preceded the newest surviving stream writes: run1 first stop ${firstStopRows[0].controlRequestedAt} → ${firstStopRows[0].afterLastWrite} (+${firstStopRows[0].writeAfterControlRequest.toFixed(3)} s); run2 first stop ${firstStopRows[1].controlRequestedAt} → ${firstStopRows[1].afterLastWrite} (+${firstStopRows[1].writeAfterControlRequest.toFixed(3)} s); run1 second stop +${secondStopRows[0].writeAfterControlRequest.toFixed(3)} s; run2 second stop +${secondStopRows[1].writeAfterControlRequest.toFixed(3)} s. Capture therefore continued after the stop request in these artifacts (${firstStopRows[0].stopAcceptedCitation}; ${firstStopRows[1].stopAcceptedCitation}; ${secondStopRows[0].stopAcceptedCitation}; ${secondStopRows[1].stopAcceptedCitation}), subject to the same cross-clock caveat.`);
-add('- In both first stops, the newest surviving stream write is close to, but before, `lastSnapshotAttemptAt` (0.223 s run1; 0.142 s run2). In both second stops the same pattern repeats (0.161 s run1; 0.179 s run2). Completion is much later, especially run1 first stop (13.722 s after the newest surviving write).');
-add(`- Under a zero-overhead nominal-spacing lower bound, at most ${firstStopRows[0].maxPotentialWritesBeforeAttempt} additional stream records could fit before the run1 first-stop attempt, ${firstStopRows[1].maxPotentialWritesBeforeAttempt} before the run2 first-stop attempt, and ${secondStopRows[0].maxPotentialWritesBeforeAttempt}/${secondStopRows[1].maxPotentialWritesBeforeAttempt} before the run1/run2 second-stop attempts. These are maxima under the cadence floor, not observed missing writes.`);
+add(`- First plain stop: the stopped fork is fresher than the pre-stop sample in every run (${firstStopRows.map((row) => `${row.run} +${row.deltaSeq} records/${fmtS(row.deltaWallS)}`).join('; ')}). Writes after the pre-stop measurement therefore did enter the stop snapshot.`);
+add(`- Control-plane stop \`requestedAt\` preceded the newest surviving stream writes in every first and second stop (${[...firstStopRows, ...secondStopRows].map((row) => `${row.run} ${row.label} +${row.writeAfterControlRequest.toFixed(3)} s`).join('; ')}). Capture therefore continued after the stop request in these artifacts, subject to the same cross-clock caveat.`);
+add(`- First-stop newest surviving writes were close to, but before, \`lastSnapshotAttemptAt\` (${firstStopRows.map((row) => `${row.run} ${fmtS(row.writeToAttempt)}`).join('; ')}). The same pattern held on second stops (${secondStopRows.map((row) => `${row.run} ${fmtS(row.writeToAttempt)}`).join('; ')}). Completion was later in every case, especially run1 first stop (${fmtS(firstStopRows[0].writeToCompletion)} after the newest surviving write).`);
+add(`- Under a zero-overhead nominal-spacing lower bound, the maximum number of additional stream records that could fit before each attempt is: first stop ${firstStopRows.map((row) => `${row.run} ${row.maxPotentialWritesBeforeAttempt}`).join('; ')}; second stop ${secondStopRows.map((row) => `${row.run} ${row.maxPotentialWritesBeforeAttempt}`).join('; ')}. These are maxima under the cadence floor, not observed missing writes.`);
 add('- The positive “earliest next-write margin” means that even with zero fsync/readback overhead another stream record could have been timestamped before the attempt timestamp. It does **not** prove one was written; additionally, `wall_ns` is assigned before write+fsync+readback, so even a timestamped record would not necessarily have reached durable storage before a freeze. Conversely, because per-record timing is absent, the artifacts also cannot prove the snapshot was lossless at the freeze point.');
 add('- Verdict: **contiguous prefix in every case; tail loss undetermined**. Calling these snapshots lossless would overclaim; calling them observably lossy would also overclaim without an independent source-of-truth write at the boundary.');
 add('');
@@ -607,7 +697,14 @@ for (const row of memorySecondStopRows) {
   add(`| ${row.run} | ${row.beforeSeq} | ${row.afterLastSeq} | +${row.deltaSeq} / ${fmtS(row.deltaWallS)} | ${row.afterLastWrite} | ${fmtSignedS(row.writeAfterControlRequest)} | ${fmtS(row.writeToAttempt)} | ${fmtSignedS(row.nextWriteMargin)} | ${row.beforeCitation}; ${row.afterCitation} |`);
 }
 add('');
-add(`Interpretation: run1's final memory write is ${fmtSignedS(memorySecondStopRows[0].writeAfterControlRequest)} relative to control-plane stop request and there is negative next-write margin (${fmtSignedS(memorySecondStopRows[0].nextWriteMargin)}) before the attempt, so no additional memory write could have been timestamped before the attempt under the monotonic-wall/cadence-floor assumptions. Run2's final memory write is ${fmtSignedS(memorySecondStopRows[1].writeAfterControlRequest)} relative to stop request, while the positive ${fmtSignedS(memorySecondStopRows[1].nextWriteMargin)} next-write margin means at most ${memorySecondStopRows[1].maxPotentialWritesBeforeAttempt} memory record could fit before the attempt under the cadence floor. As with stream, that is a bound on possible tail loss, not an observed missing record.`);
+for (const row of memorySecondStopRows) {
+  if (row.nextWriteMargin < 0) {
+    add(`- ${row.run}: final memory write is ${fmtSignedS(row.writeAfterControlRequest)} relative to control-plane stop request and next-write margin is negative (${fmtSignedS(row.nextWriteMargin)}), so no additional memory write could have been timestamped before the attempt under the monotonic-wall/cadence-floor assumptions.`);
+  } else {
+    add(`- ${row.run}: final memory write is ${fmtSignedS(row.writeAfterControlRequest)} relative to stop request and the positive ${fmtSignedS(row.nextWriteMargin)} next-write margin means at most ${row.maxPotentialWritesBeforeAttempt} memory record(s) could fit before the attempt under the cadence floor.`);
+  }
+}
+add('As with stream, positive margins are bounds on possible tail loss, not observed missing records.');
 add('');
 add('### Warm resume stream continuation');
 add('');
@@ -626,19 +723,19 @@ add('## 3. Write-age survival');
 add('');
 const totalNested = runs.reduce((acc, run) => acc + run.nestedRecordHits.length, 0);
 const totalEscaped = runs.reduce((acc, run) => acc + run.escapedRecordLikeCount, 0);
-add(`**Distribution unavailable.** The raw events retain summary objects only (\`first_seq\`, \`last_seq\`, \`last_wall_ns\`, hashes, counts), not the underlying per-record stream/memory rows. A recursive scan found ${totalNested} nested objects carrying both \`seq\` and \`wall_ns\`, and a raw-string scan found ${totalEscaped} escaped record-like \`\\"seq\\":\` payloads across both JSONL files. Consequently there is no artifact basis for an age distribution, histogram, percentile, or per-record survival curve.`);
+add(`**Distribution unavailable.** The raw events retain summary objects only (\`first_seq\`, \`last_seq\`, \`last_wall_ns\`, hashes, counts), not the underlying per-record stream/memory rows. A recursive scan found ${totalNested} nested objects carrying both \`seq\` and \`wall_ns\`, and a raw-string scan found ${totalEscaped} escaped record-like \`\\"seq\\":\` payloads across the four JSONL files. Consequently there is no artifact basis for an age distribution, histogram, percentile, or per-record survival curve.`);
 add('');
 add('The newest surviving write is available as a single point per surface. Ages below are record-timestamp ages: the fixture assigns `wall_ns` before write+fsync+readback, so they are not proof of the later durable-write completion time.');
 add('');
 add('| run | surface | newest surviving seq/write | relevant boundary | age at boundary | caveat |');
 add('|---|---|---:|---|---:|---|');
-if (rf.available) {
-  add(`| run2 | running-fork stream | seq ${rf.forkStream.last_seq}, ${isoNs(rf.forkStream.last_wall_ns)} | snapshot completed ${rf.events.snapshot.details.completedAt} | ${fmtS(secondsIsoMinusNs(rf.events.snapshot.details.completedAt, rf.forkStream.last_wall_ns))} | cross-clock heuristic |`);
-  add(`| run2 | running-fork stream | seq ${rf.forkStream.last_seq}, ${isoNs(rf.forkStream.last_wall_ns)} | fork created ${rf.events.accepted.ts} | ${fmtS(secondsIsoMinusNs(rf.events.accepted.ts, rf.forkStream.last_wall_ns))} | cross-clock heuristic |`);
-  add(`| run2 | running-fork memory | seq ${rf.forkMemory.last_seq}, ${isoNs(rf.forkMemory.last_wall_ns)} | snapshot completed ${rf.events.snapshot.details.completedAt} | ${fmtS(secondsIsoMinusNs(rf.events.snapshot.details.completedAt, rf.forkMemory.last_wall_ns))} | cross-clock heuristic |`);
-  add(`| run2 | running-fork memory | seq ${rf.forkMemory.last_seq}, ${isoNs(rf.forkMemory.last_wall_ns)} | fork created ${rf.events.accepted.ts} | ${fmtS(secondsIsoMinusNs(rf.events.accepted.ts, rf.forkMemory.last_wall_ns))} | cross-clock heuristic |`);
+for (const { run, rf } of successfulForks) {
+  add(`| ${run.label} | running-fork stream | seq ${rf.forkStream.last_seq}, ${isoNs(rf.forkStream.last_wall_ns)} | snapshot completed ${rf.events.snapshot.details.completedAt} | ${fmtS(secondsIsoMinusNs(rf.events.snapshot.details.completedAt, rf.forkStream.last_wall_ns))} | cross-clock heuristic |`);
+  add(`| ${run.label} | running-fork stream | seq ${rf.forkStream.last_seq}, ${isoNs(rf.forkStream.last_wall_ns)} | fork created ${rf.events.accepted.ts} | ${fmtS(secondsIsoMinusNs(rf.events.accepted.ts, rf.forkStream.last_wall_ns))} | cross-clock heuristic |`);
+  add(`| ${run.label} | running-fork memory | seq ${rf.forkMemory.last_seq}, ${isoNs(rf.forkMemory.last_wall_ns)} | snapshot completed ${rf.events.snapshot.details.completedAt} | ${fmtS(secondsIsoMinusNs(rf.events.snapshot.details.completedAt, rf.forkMemory.last_wall_ns))} | cross-clock heuristic |`);
+  add(`| ${run.label} | running-fork memory | seq ${rf.forkMemory.last_seq}, ${isoNs(rf.forkMemory.last_wall_ns)} | fork created ${rf.events.accepted.ts} | ${fmtS(secondsIsoMinusNs(rf.events.accepted.ts, rf.forkMemory.last_wall_ns))} | cross-clock heuristic |`);
 }
-for (const [index, row] of [...firstStopRows, ...secondStopRows].entries()) {
+for (const row of [...firstStopRows, ...secondStopRows]) {
   add(`| ${row.run} | ${row.label} stream | seq ${row.afterLastSeq}, ${row.afterLastWrite} | snapshot attempt ${row.boundary.attemptAt} | ${fmtS(row.writeToAttempt)} | newest point only; cross-clock heuristic |`);
   add(`| ${row.run} | ${row.label} stream | seq ${row.afterLastSeq}, ${row.afterLastWrite} | snapshot completed ${row.boundary.completedAt} | ${fmtS(row.writeToCompletion)} | newest point only; cross-clock heuristic |`);
 }
@@ -654,28 +751,33 @@ add('');
 add('No memory-proof summary was captured inside the plain stopped forks, so first-stop memory survival cannot be quantified even as a newest-write point.');
 add('');
 
-add('## 4. Lifecycle timing cadence/variance (n=2 where available)');
+add('## 4. Lifecycle timing cadence/variance (n=4 where available)');
 add('');
-add('| metric | run1 | run2 | n | mean | range | sample variance | sample stddev | CV |');
-add('|---|---:|---:|---:|---:|---:|---:|---:|---:|');
+add(`| metric | ${runs.map((run) => run.label).join(' | ')} | n | mean | range | sample variance | sample stddev | CV |`);
+add(`|---|${runs.map(() => '---:').join('|')}|---:|---:|---:|---:|---:|---:|`);
 for (const row of lifecycleRows) {
-  add(`| \`${row.key}\` | ${fmtMs(row.run1)} | ${fmtMs(row.run2)} | ${row.n} | ${fmtMs(row.mean)} | ${fmtMs(row.range)} | ${fmtVarianceMs(row.sampleVariance)} | ${fmtMs(row.sampleStd)} | ${row.cv == null ? 'n/a' : `${row.cv.toFixed(2)}%`} |`);
+  add(`| \`${row.key}\` | ${row.values.map((value) => fmtMs(value)).join(' | ')} | ${row.n} | ${fmtMs(row.mean)} | ${fmtMs(row.range)} | ${fmtVarianceMs(row.sampleVariance)} | ${fmtMs(row.sampleStd)} | ${row.cv == null ? 'n/a' : `${row.cv.toFixed(2)}%`} |`);
 }
 add('');
-add('`secondPlainStopMs (raw)` is derived from the raw second-stop `stopped` event latency; unlike first `plainStopMs`, it is not separately promoted into the verdict measurements.');
+add('`secondPlainStopMs (raw)` is derived from the raw second-stop `stopped` event latency; unlike first `plainStopMs`, it is not separately promoted into the verdict measurements. Missing running-fork cells are censored by the run1 availability failure, not zero-duration measurements.');
 add('');
-add(`Instrument note: first-stop \`plainStopMs\` values are polling-observation upper bounds because the harness measures until a later info poll observes \`stopped\`/\`archived\`. The corresponding control-plane \`requestedAt→stoppedAt\` intervals were ${fmtS(controlPlaneFirstStopIntervals[0])} in run1 and ${fmtS(controlPlaneFirstStopIntervals[1])} in run2. These are instrumentation context, not replacement CLI-observed measurements.`);
+add(`Instrument note: first-stop \`plainStopMs\` values are polling-observation upper bounds because the harness measures until a later info poll observes \`stopped\`/\`archived\`. The corresponding control-plane \`requestedAt→stoppedAt\` intervals were ${valueList(controlPlaneFirstStopIntervals, fmtS)}. These are instrumentation context, not replacement CLI-observed measurements.`);
 add('');
-add(`\`coldResumeReadyMs\` excludes the intentional cold wait before resume: ${fmtS(run1.events.coldWaitCompleted?.latencyMs / 1000)} in run1 and ${fmtS(run2.events.coldWaitCompleted?.latencyMs / 1000)} in run2 (${cite(run1, run1.events.coldWaitCompleted)}; ${cite(run2, run2.events.coldWaitCompleted)}).`);
+add(`\`coldResumeReadyMs\` excludes the intentional cold wait before resume: ${valueList(runs.map((run) => run.events.coldWaitCompleted?.latencyMs / 1000), fmtS)} (${runs.map((run) => cite(run, run.events.coldWaitCompleted)).join('; ')}).`);
 add('');
-add(`\`forkableAfterMs\` has only one successful sample. Run2 reports ${fmtMs(run2.measurements.runningFork?.forkableAfterMs)} (${measurementCite(run2, 'runningFork')}), but that artifact-defined value is arm-completion timing: it starts before snapshot waiting and includes the subsequent fork creation/readiness and verification sequence. It is not raw fork-request-to-ready API latency. Raw lifecycle events instead show fork request→created ${fmtS(secondsIsoDiff(rf.events.accepted.ts, rf.events.request.ts))}, created→ready ${fmtS(secondsIsoDiff(rf.events.ready.ts, rf.events.accepted.ts))}, and request→ready ${fmtS(secondsIsoDiff(rf.events.ready.ts, rf.events.request.ts))} in run2. Run1 has no successful value: background snapshot wait timed out at ${fmtMs(run1.measurements.runningForkSnapshotWait?.waitedMs)} with no snapshot and fork failed HTTP 409 (${cite(run1, findEvent(run1.rows, 'background_snapshot_not_observed', 'running-fork'))}; ${cite(run1, findEvent(run1.rows, 'error', 'running-fork'))}).`);
+const rawRequestToReady = successfulForks.map(({ rf }) => secondsIsoDiff(rf.events.ready.ts, rf.events.request.ts));
+const rawRequestToAccepted = successfulForks.map(({ rf }) => secondsIsoDiff(rf.events.accepted.ts, rf.events.request.ts));
+const rawAcceptedToReady = successfulForks.map(({ rf }) => secondsIsoDiff(rf.events.ready.ts, rf.events.accepted.ts));
+add(`\`forkableAfterMs\` has three successful samples: ${successfulForks.map(({ run }) => `${run.label} ${fmtMs(run.measurements.runningFork?.forkableAfterMs)}`).join('; ')}. That artifact-defined value is arm-completion timing: it starts before snapshot waiting and includes the subsequent fork creation/readiness and verification sequence. It is not raw fork-request-to-ready API latency. Across the successful runs, raw lifecycle events show fork request→created ${statRangeText(rawRequestToAccepted, fmtS)}, created→ready ${statRangeText(rawAcceptedToReady, fmtS)}, and request→ready ${statRangeText(rawRequestToReady, fmtS)}. Run1 has no successful value: background snapshot wait timed out at ${fmtMs(run1.measurements.runningForkSnapshotWait?.waitedMs)} with no snapshot and fork failed HTTP 409 (${cite(run1, findEvent(run1.rows, 'background_snapshot_not_observed', 'running-fork'))}; ${cite(run1, findEvent(run1.rows, 'error', 'running-fork'))}).`);
 add('');
-add(`The dominant spread is plain stop: ${fmtMs(run1.measurements.plainStopMs)} vs ${fmtMs(run2.measurements.plainStopMs)}, a ${fmtMs(Math.abs(run1.measurements.plainStopMs - run2.measurements.plainStopMs))} range and ${plainStopLifecycle.cv.toFixed(2)}% CV. This co-occurs with first-stop snapshot attempt→completion durations of ${fmtS(secondsIsoDiff(stopBoundary(run1.events.plainStopped).completedAt, stopBoundary(run1.events.plainStopped).attemptAt))} in run1 versus ${fmtS(secondsIsoDiff(stopBoundary(run2.events.plainStopped).completedAt, stopBoundary(run2.events.plainStopped).attemptAt))} in run2. With n=2 this is associational, not causal.`);
+add(`The dominant spread remains plain stop: ${valueList(runs.map((run) => run.measurements.plainStopMs))}, a ${fmtMs(plainStopLifecycle.range)} range and ${plainStopLifecycle.cv.toFixed(2)}% CV. The distribution is not a smooth four-point spread: runs 2-4 cluster at ${statRangeText(runs.slice(1).map((run) => run.measurements.plainStopMs))}, while run1 is ${fmtMs(run1.measurements.plainStopMs)}. This co-occurs with first-stop snapshot attempt→completion durations of ${runs.map((run) => `${run.label} ${fmtS(secondsIsoDiff(stopBoundary(run.events.plainStopped).completedAt, stopBoundary(run.events.plainStopped).attemptAt))}`).join('; ')}. With n=4 this is stronger variance evidence, but still associational rather than causal.`);
+add('');
+add(`Warm readiness remained sub-second in all four runs (${statRangeText(runs.map((run) => run.measurements.warmResumeReadyMs))}), although the spread widened to ${fmtMs(warmReadyLifecycle.range)}. Cold readiness did not remain tight: three runs cluster around 3.325-3.330 s, while run3 took ${fmtMs(runs[2].measurements.coldResumeReadyMs)}, producing a ${fmtMs(coldReadyLifecycle.range)} range. The cold readiness suite shows the same complication (${statRangeText(runs.map((run) => run.measurements['cold-resume-readinessSuite']?.totalMs))}).`);
 add('');
 
 add('## 5. Boot identity and memory/process survival');
 add('');
-add('Both runs agree on the central warm/cold identity result: warm resume keeps the verifier-observed current boot ID and IP, while cold resume changes both.');
+add('All four runs agree on the central warm/cold identity result: warm resume keeps the verifier-observed current boot ID and IP, while cold resume changes both.');
 add('');
 add('| run | source boot ID | warm boot ID | cold boot ID | boot result | warm/cold IP result | citations |');
 add('|---|---|---|---|---|---|---|');
@@ -689,19 +791,22 @@ for (const { run, rows: bootRows } of bootRowsByRun) {
   add(`| ${run.label} | \`${source.bootId}\` | \`${warm.bootId}\` | \`${cold.bootId}\` | ${bootResult} | ${ipResult} | ${cite(run, source.event)}; ${cite(run, warm.event)}; ${cite(run, cold.event)} |`);
 }
 add('');
-add('IP references below use the per-run pseudonyms assigned in the sanitized evidence bundle (see `evidence/README.md`). The same pseudonym always means the same original address within one run, and different pseudonyms mean different addresses within one run. Pseudonyms are assigned per run, so `ip_a` in run1 is not the same address as `ip_a` in run2.');
+add('IP references below use the per-run pseudonyms assigned in the sanitized evidence bundle (see `evidence/README.md`). The same pseudonym always means the same original address within one run, and different pseudonyms mean different addresses within one run. Pseudonyms are assigned per run, so `ip_a` in run1 is not the same address as `ip_a` in another run.');
 add('');
-add(`The cross-run IP comparison is backed by the verdict identity measurements: run1 source/warm IP \`${run1.pseudonymizeIp(run1.measurements.warmResumeIdentityEvidence?.warmIp)}\` vs cold IP \`${run1.pseudonymizeIp(run1.measurements.coldResumeIdentityEvidence?.coldIp)}\`; run2 source/warm IP \`${run2.pseudonymizeIp(run2.measurements.warmResumeIdentityEvidence?.warmIp)}\` vs cold IP \`${run2.pseudonymizeIp(run2.measurements.coldResumeIdentityEvidence?.coldIp)}\` (${measurementCite(run1, 'warmResumeIdentityEvidence')}; ${measurementCite(run1, 'coldResumeIdentityEvidence')}; ${measurementCite(run2, 'warmResumeIdentityEvidence')}; ${measurementCite(run2, 'coldResumeIdentityEvidence')}).`);
+add(`The cross-run IP comparison is backed by the verdict identity measurements: ${runs.map((run) => `${run.label} source/warm IP \`${run.pseudonymizeIp(run.measurements.warmResumeIdentityEvidence?.warmIp)}\` vs cold IP \`${run.pseudonymizeIp(run.measurements.coldResumeIdentityEvidence?.coldIp)}\``).join('; ')} (${runs.map((run) => `${measurementCite(run, 'warmResumeIdentityEvidence')}; ${measurementCite(run, 'coldResumeIdentityEvidence')}`).join('; ')}).`);
 add('');
-add('Memory/process behavior in run2, because it explains why the historical file boot arrays are insufficient:');
+add('Memory/process behavior across the corrected double-sample runs:');
 add('');
-add('| surface | memory-proof sequence behavior | citations |');
-add('|---|---:|---|');
-if (rf.available) add(`| running fork | ${rf.forkMemory.last_seq}→${summary(rf.events.memory2).last_seq} (delta ${rf.memoryFrozenDelta}); process not alive | ${cite(run2, rf.events.memory1)}; ${cite(run2, rf.events.memory2)} |`);
-add(`| warm resume | ${summary(run2.events.warmMemory1).last_seq}→${summary(run2.events.warmMemory2).last_seq} (delta ${summary(run2.events.warmMemory2).last_seq - summary(run2.events.warmMemory1).last_seq}); process alive | ${cite(run2, run2.events.warmMemory1)}; ${cite(run2, run2.events.warmMemory2)} |`);
-add(`| cold resume | ${summary(run2.events.coldMemory1).last_seq}→${summary(run2.events.coldMemory2).last_seq} (delta ${summary(run2.events.coldMemory2).last_seq - summary(run2.events.coldMemory1).last_seq}); process not alive | ${cite(run2, run2.events.coldMemory1)}; ${cite(run2, run2.events.coldMemory2)} |`);
+add('| run | running fork | warm resume | cold resume | citations |');
+add('|---|---|---|---|---|');
+for (const run of runs) {
+  const running = memoryPairText(run, 'running-fork', null);
+  const warm = memoryPairText(run, 'warm-resume', 'warm-resume');
+  const cold = memoryPairText(run, 'cold-resume', 'cold-resume');
+  add(`| ${run.label} | ${running.text} | ${warm.text} | ${cold.text} | running: ${running.citations}; warm: ${warm.citations}; cold: ${cold.citations} |`);
+}
 add('');
-add(`Related run1 methodology check: its pre-cold baseline ended at seq ${summary(run1.events.preColdMemory).last_seq} and its single cold-resume sample at seq ${summary(run1.events.coldMemory1).last_seq}, but that apparent +${summary(run1.events.coldMemory1).last_seq - summary(run1.events.preColdMemory).last_seq} advancement is not post-resume process evidence. The cold sample's newest write timestamp is ${isoNs(summary(run1.events.coldMemory1).last_wall_ns)}, before the second-stop snapshot attempt ${stopBoundary(run1.events.coldPlainStopped).attemptAt}; those extra writes were simply captured in the final stop snapshot (${cite(run1, run1.events.preColdMemory)}; ${cite(run1, run1.events.coldMemory1)}). Run2's double-sample design avoids that misread.`);
+add(`Related run1 methodology check: its pre-cold baseline ended at seq ${summary(run1.events.preColdMemory).last_seq} and its single cold-resume sample at seq ${summary(run1.events.coldMemory1).last_seq}, but that apparent +${summary(run1.events.coldMemory1).last_seq - summary(run1.events.preColdMemory).last_seq} advancement is not post-resume process evidence. The cold sample's newest write timestamp is ${isoNs(summary(run1.events.coldMemory1).last_wall_ns)}, before the second-stop snapshot attempt ${stopBoundary(run1.events.coldPlainStopped).attemptAt}; those extra writes were simply captured in the final stop snapshot (${cite(run1, run1.events.preColdMemory)}; ${cite(run1, run1.events.coldMemory1)}). The double-sample design in runs 2-4 avoids that misread.`);
 add('');
 const run1WarmMemorySummary = summary(run1.events.warmMemory1);
 const run1ColdMemorySummary = summary(run1.events.coldMemory1);
@@ -709,44 +814,48 @@ const run1WarmWriteAfterReady = (run1WarmMemorySummary.last_wall_ns / 1e6 - Date
 const run1WarmWriteAfterFirstStopCompletion = (run1WarmMemorySummary.last_wall_ns / 1e6 - Date.parse(stopBoundary(run1.events.plainStopped).completedAt)) / 1000;
 const run1ColdReadyAfterWrite = (Date.parse(run1.events.coldResumeReady.ts) - run1ColdMemorySummary.last_wall_ns / 1e6) / 1000;
 const run1ColdSampleAfterWrite = (Date.parse(run1.events.coldMemory1.ts) - run1ColdMemorySummary.last_wall_ns / 1e6) / 1000;
-add(`Run1's timestamps still point the same way after that correction: the warm sample's newest write (${isoNs(run1WarmMemorySummary.last_wall_ns)}) is ${fmtSignedS(run1WarmWriteAfterReady)} relative to harness-observed warm-ready time and ${fmtSignedS(run1WarmWriteAfterFirstStopCompletion)} relative to first-stop snapshot completion, positive evidence that the writer continued after warm resume. The cold sample's newest write is ${fmtS(run1ColdReadyAfterWrite)} before cold-ready and ${fmtS(run1ColdSampleAfterWrite)} before the cold sample command, so there is no post-cold writer continuation in that run either. These run1 inferences use single samples and cross-clock timestamp comparison, so run2's double-sample design remains the cleaner evidence.`);
+add(`Run1's timestamps still point the same way after that correction: the warm sample's newest write (${isoNs(run1WarmMemorySummary.last_wall_ns)}) is ${fmtSignedS(run1WarmWriteAfterReady)} relative to harness-observed warm-ready time and ${fmtSignedS(run1WarmWriteAfterFirstStopCompletion)} relative to first-stop snapshot completion, positive evidence that the writer continued after warm resume. The cold sample's newest write is ${fmtS(run1ColdReadyAfterWrite)} before cold-ready and ${fmtS(run1ColdSampleAfterWrite)} before the cold sample command, so there is no post-cold writer continuation in that run either. These run1 inferences use single samples and cross-clock timestamp comparison, so the double-sample design in runs 2-4 remains the cleaner evidence.`);
 add('');
-add('| surface | current boot ID read by verifier | boot relation | ready IP | IP relation | citations |');
-add('|---|---|---|---|---|---|');
-const boots = bootRowsByRun.find(({ run }) => run === run2)?.rows ?? [];
-const sourceBoot = boots.find((row) => row.label === 'source before stop/fork')?.bootId;
-const sourceIp = boots.find((row) => row.label === 'source before stop/fork')?.ip;
-for (const row of boots) {
-  const relation = row.bootId === sourceBoot ? 'same as source' : 'different from source';
-  const ipRelation = row.ip && row.ip === sourceIp ? 'same as source' : 'different from source';
-  const displayIp = row.ip == null ? 'n/a' : run2.pseudonymizeIp(row.ip);
-  add(`| ${row.label} | \`${row.bootId}\` | ${relation} | \`${displayIp}\` | ${ipRelation} | ${cite(run2, row.event)}; ${cite(run2, row.readyEvent)} |`);
+add('| run | surface | current boot ID read by verifier | boot relation | ready IP | IP relation | citations |');
+add('|---|---|---|---|---|---|---|');
+for (const { run, rows: bootRows } of bootRowsByRun) {
+  const sourceBoot = bootRows.find((row) => row.label === 'source before stop/fork')?.bootId;
+  const sourceIp = bootRows.find((row) => row.label === 'source before stop/fork')?.ip;
+  for (const row of bootRows) {
+    const relation = row.bootId === sourceBoot ? 'same as source' : 'different from source';
+    const ipRelation = row.ip && row.ip === sourceIp ? 'same as source' : 'different from source';
+    const displayIp = row.ip == null ? 'n/a' : run.pseudonymizeIp(row.ip);
+    add(`| ${run.label} | ${row.label} | \`${row.bootId}\` | ${relation} | \`${displayIp}\` | ${ipRelation} | ${cite(run, row.event)}; ${cite(run, row.readyEvent)} |`);
+  }
 }
 add('');
-add(`Run2 warm resume kept the source boot ID \`${sourceBoot}\` and source IP \`${run2.pseudonymizeIp(sourceIp)}\`; cold resume changed both. The running and stopped forks also ran under different boot IDs and different IPs, as expected for fresh machines. Verdict hydration evidence agrees with the warm/cold interpretation: warmHydrated=${run2.measurements.warmResumeIdentityEvidence?.warmHydrated}, coldHydrated=${run2.measurements.coldResumeIdentityEvidence?.coldHydrated} (${measurementCite(run2, 'warmResumeIdentityEvidence')}; ${measurementCite(run2, 'coldResumeIdentityEvidence')}). IP and hydration evidence is correlational, unlike the verifier-read boot ID and memory-process advancement.`);
+add(`Warm resume kept the source boot ID and source IP in every run; cold resume changed both in every run. The running and stopped forks also ran under different boot IDs and different IPs, as expected for fresh machines. Verdict hydration evidence agrees with the warm/cold interpretation: ${runs.map((run) => `${run.label} warmHydrated=${run.measurements.warmResumeIdentityEvidence?.warmHydrated}, coldHydrated=${run.measurements.coldResumeIdentityEvidence?.coldHydrated}`).join('; ')}. IP and hydration evidence is correlational, unlike the verifier-read boot ID and memory-process advancement.`);
 add('');
-const warmAssessment = boots.find((row) => row.label === 'warm resume')?.event?.details?.assessment;
-const coldAssessment = boots.find((row) => row.label === 'cold resume')?.event?.details?.assessment;
-add(`Exclusion-control evidence points the same way: warm resume unexpectedly preserved ${warmAssessment?.unexpectedPresent?.map((item) => `\`${item}\``).join(' and ')}, while cold resume had ${coldAssessment?.unexpectedPresent?.length ?? 'n/a'} unexpected exclusion-control files present. This supports the same-machine-warm versus fresh-machine-cold interpretation but is not independent proof of boot identity.`);
+const exclusionSummary = bootRowsByRun.map(({ run, rows: bootRows }) => {
+  const warmAssessment = bootRows.find((row) => row.label === 'warm resume')?.event?.details?.assessment;
+  const coldAssessment = bootRows.find((row) => row.label === 'cold resume')?.event?.details?.assessment;
+  return `${run.label} warm unexpected=${warmAssessment?.unexpectedPresent?.length ?? 'n/a'}, cold unexpected=${coldAssessment?.unexpectedPresent?.length ?? 'n/a'}`;
+}).join('; ');
+add(`Exclusion-control evidence points the same way: ${exclusionSummary}. Warm preservation of exclusion-control files supports the same-machine-warm interpretation, while their absence after cold resume is consistent with a fresh machine. It is supportive evidence, not independent proof of boot identity.`);
 add('');
 add('Methodological point: the memory-proof file\'s `boot_ids` array is historical file content, not a current-boot probe. In warm resume it contains only the source boot ID because the original process survived and kept appending. In cold resume it also contains only the source boot ID because the original process never wrote again. Therefore the cold array cannot be read as evidence that the boot ID stayed the same. The decisive evidence is the verifier\'s `current_boot_id` above, supported secondarily by memory advancement and the correlational IP/hydration evidence.');
 add('');
 
 add('## Cross-run cadence contradiction');
 add('');
-add(`Both raw start commands used \`--interval-ms ${run1.streamNominalMs}\` for stream and \`--interval-ms ${run1.memoryNominalMs}\` for memory-proof (${cite(run1, run1.streamStarted)}; ${cite(run1, run1.memoryStarted)}; ${cite(run2, run2.streamStarted)}; ${cite(run2, run2.memoryStarted)}). Thus the nominal artifact cadence is ${(1000 / run1.streamNominalMs).toFixed(1)} Hz stream and ${(1000 / run1.memoryNominalMs).toFixed(1)} Hz memory-proof, not the ~4 Hz/250 ms stream cadence stated in the task context. Empirical endpoint averages are slightly slower than nominal because each iteration also performs write+fsync+readback; for the run2 fork bracket they were ${fmtMs(rf.avgStreamPeriodMs, 4)} stream and ${fmtMs(rf.avgMemoryPeriodMs, 4)} memory.`);
+add(`All four raw start commands used \`--interval-ms ${run1.streamNominalMs}\` for stream and \`--interval-ms ${run1.memoryNominalMs}\` for memory-proof (${runs.map((run) => `${cite(run, run.streamStarted)}; ${cite(run, run.memoryStarted)}`).join('; ')}). Thus the nominal artifact cadence is ${(1000 / run1.streamNominalMs).toFixed(1)} Hz stream and ${(1000 / run1.memoryNominalMs).toFixed(1)} Hz memory-proof, not the ~4 Hz/250 ms stream cadence stated in the task context. Empirical endpoint averages are slightly slower than nominal because each iteration also performs write+fsync+readback; across successful fork brackets they were ${statRangeText(successfulForks.map(({ rf }) => rf.avgStreamPeriodMs), (value) => fmtMs(value, 4))} stream and ${statRangeText(successfulForks.map(({ rf }) => rf.avgMemoryPeriodMs), (value) => fmtMs(value, 4))} memory.`);
 add('');
 
 add('## What can and cannot be claimed');
 add('');
 add('### Supported claims, scoped to these exact artifacts');
 add('');
-add(`1. In run2, the successful running fork did not resume the fixture process/memory state: memory-proof remained frozen at seq ${rf.forkMemory.last_seq} across two post-fork samples, while the pre-fork source sample was seq ${rf.preMemory.last_seq}; the exact embedded-write gap between the fork's seq ${rf.forkMemory.last_seq} write and the source's seq ${rf.preMemory.last_seq} write is ${fmtS(rf.directMemoryWallGapS, 6)}.`);
-add('2. The post-snapshot marker control was absent from the running fork, so the harness did distinguish snapshot contents from later source writes in that sample.');
-add(`3. Stop snapshots captured contiguous stream prefixes extending beyond the pre-stop samples: +${firstStopRows[0].deltaSeq} records in run1 first stop, +${firstStopRows[1].deltaSeq} in run2 first stop, and +${secondStopRows[0].deltaSeq}/+${secondStopRows[1].deltaSeq} in the run1/run2 second-stop comparisons. No payload hash mismatches were reported.`);
-add(`4. Second-stop memory-proof files also extended beyond their pre-cold baselines (+${memorySecondStopRows[0].deltaSeq} seq in run1, +${memorySecondStopRows[1].deltaSeq} in run2). Under the monotonic-wall/cadence-floor assumptions, run1 had no room for another nominal memory write before the snapshot attempt and run2 had at most one possible missing write.`);
-add(`5. Warm resume preserved process/memory state in run2 (memory-proof samples advanced ${summary(run2.events.warmMemory1).last_seq}→${summary(run2.events.warmMemory2).last_seq}). Cold resume did not advance memory-proof (${summary(run2.events.coldMemory1).last_seq}→${summary(run2.events.coldMemory2).last_seq}). Across both runs, verifier-observed current boot ID stayed unchanged on warm resume and changed on cold resume, with IP evidence pointing the same way.`);
-add(`6. Plain-stop latency was highly variable across n=2 (${fmtS(run1.measurements.plainStopMs / 1000)} vs ${fmtS(run2.measurements.plainStopMs / 1000)}); warm/cold resume-ready latencies were comparatively tight in these two samples.`);
+add(`1. In the three successful running forks, the fixture process/memory state did not resume: memory-proof remained frozen across two post-fork samples (${successfulForks.map(({ run, rf }) => `${run.label} seq ${rf.forkMemory.last_seq}→${summary(rf.events.memory2).last_seq}`).join('; ')}). The direct pre-fork-source versus fork embedded-write gaps were ${successfulForks.map(({ run, rf }) => `${run.label} ${rf.directMemorySeqGap} records/${fmtS(rf.directMemoryWallGapS, 6)}`).join('; ')}.`);
+add(`2. The post-snapshot marker control was absent from every successful running fork (${successfulForks.map(({ run, rf }) => cite(run, rf.events.markerProbe)).join('; ')}), so the harness distinguished snapshot contents from later source writes in those samples.`);
+add(`3. Stop snapshots captured contiguous stream prefixes extending beyond the pre-stop samples: first-stop deltas ${firstStopRows.map((row) => `${row.run} +${row.deltaSeq}`).join('; ')}; second-stop deltas ${secondStopRows.map((row) => `${row.run} +${row.deltaSeq}`).join('; ')}. No payload hash mismatches were reported.`);
+add(`4. Second-stop memory-proof files also extended beyond their pre-cold baselines (${memorySecondStopRows.map((row) => `${row.run} +${row.deltaSeq}`).join('; ')}). Under the monotonic-wall/cadence-floor assumptions, the per-run possible-tail bounds are enumerated in the memory table above; positive margins remain possible tail loss, not observed loss.`);
+add(`5. Warm resume preserved process/memory state in the three corrected double-sample measurements (${successfulForks.map(({ run }) => `${run.label} ${memoryPairText(run, 'warm-resume', 'warm-resume').text}`).join('; ')}). Cold resume did not advance memory-proof in those runs. Across all four runs, verifier-observed current boot ID stayed unchanged on warm resume and changed on cold resume, with IP evidence pointing the same way.`);
+add(`6. Plain-stop latency was highly variable across n=4 (${valueList(runs.map((run) => run.measurements.plainStopMs), (value) => fmtS(value / 1000))}). Warm resume stayed sub-second in all four runs, while cold resume had three ~3.3 s samples and one ${fmtS(runs[2].measurements.coldResumeReadyMs / 1000)} outlier.`);
 add('');
 add('### Not supported by the artifacts');
 add('');
@@ -754,7 +863,7 @@ add('1. No exact stream sequence at fork creation: no pre-fork source stream sum
 add('2. No write-age survival distribution: only newest-record summary timestamps survive in the events.');
 add('3. No proof that plain-stop snapshots are lossless. Contiguity excludes interior holes but not tail loss; the positive next-write margins only show possible missing writes under a cadence lower bound.');
 add('4. No cross-machine clock ordering proof. Sandbox `wall_ns` timestamps and control-plane/harness ISO timestamps appear close, but the artifacts do not quantify clock skew. The verdict itself labels snapshot timestamp comparison an operational heuristic.');
-add('5. No general Boat platform claim. Successful running-fork evidence is n=1; lifecycle timing is n=2; run1 and run2 differ in snapshot availability. Same-IP evidence is correlational even though current boot ID and memory advancement are much stronger identity evidence.');
+add('5. No general Boat platform claim. Successful running-fork evidence is n=3 and failed running-fork evidence is n=1; lifecycle timing is n=4 where all runs completed the arm. The outcome split supports a variance warning, not an availability probability, percentile, or SLA claim. Same-IP evidence is correlational even though current boot ID and memory advancement are much stronger identity evidence.');
 add('');
 
 fs.writeFileSync(outputPath, `${lines.join('\n')}\n`);

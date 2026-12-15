@@ -1,0 +1,672 @@
+{
+  "ok": true,
+  "runId": "spike-1797321278040-035b0c47660527f7",
+  "rawJsonl": "[HOME]/scratch/boat-minute-gap/data/raw/spike-1797321278040-035b0c47660527f7.jsonl",
+  "harnessCompleted": true,
+  "cleanupOk": true,
+  "starts": {
+    "spikeStartsExecuted": 7,
+    "maxSpikeStarts": 10,
+    "accountDayBefore": 50,
+    "accountDayAfter": 56,
+    "accountDayDelta": 6
+  },
+  "costSeconds": {
+    "before": 10625,
+    "after": 10666,
+    "delta": 41,
+    "budgetSeconds": 14000,
+    "perSandboxUsage": {
+      "complete": true,
+      "rows": [
+        {
+          "sandboxId": "bx_mbmvasp5",
+          "role": "main-source",
+          "seconds": 28,
+          "dollars": 0.00028,
+          "billingMultiplier": 0.5,
+          "running": false,
+          "exitCode": 0
+        },
+        {
+          "sandboxId": "bx_uvt7x6bk",
+          "role": "running-fork",
+          "seconds": 3,
+          "dollars": 0.00003,
+          "billingMultiplier": 0.5,
+          "running": false,
+          "exitCode": 0
+        },
+        {
+          "sandboxId": "bx_4c8qnutt",
+          "role": "stopped-fork-plain",
+          "seconds": 4,
+          "dollars": 0.00004,
+          "billingMultiplier": 0.5,
+          "running": false,
+          "exitCode": 0
+        },
+        {
+          "sandboxId": "bx_z7m3ghbx",
+          "role": "exact-source",
+          "seconds": 3,
+          "dollars": 0.00003,
+          "billingMultiplier": 0.5,
+          "running": false,
+          "exitCode": 0
+        },
+        {
+          "sandboxId": "bx_hvtw9bt4",
+          "role": "exact-stopped-fork",
+          "seconds": 3,
+          "dollars": 0.00003,
+          "billingMultiplier": 0.5,
+          "running": false,
+          "exitCode": 0
+        }
+      ],
+      "totalBillableSeconds": 41,
+      "totalDollars": 0.00041000000000000005,
+      "note": "boat usage seconds are billable machine-seconds with the small-type multiplier already applied"
+    },
+    "attributionCaveat": null
+  },
+  "plan": {
+    "runningFork": true,
+    "exactComparison": true,
+    "requiredStarts": 4,
+    "plannedStarts": 9,
+    "worstCaseComputeSeconds": 3000,
+    "reasons": []
+  },
+  "requiredArmsPresent": {
+    "create": true,
+    "firstCommand": true,
+    "stoppedForkVerification": true,
+    "warmResumeVerification": true,
+    "coldResumeVerification": true,
+    "prePlainStopStream": true,
+    "stoppedForkStream": true,
+    "warmStream": true,
+    "coldStream": true,
+    "warmMemoryProof": true,
+    "coldMemoryProof": true
+  },
+  "measurements": {
+    "createReadyMs": 1043.8742499999998,
+    "createInfo": {
+      "state": "idle",
+      "ip": "ip_a",
+      "hydrated": true
+    },
+    "createFirstCommandMs": 198.3060830000004,
+    "fresh-create-readiness": {
+      "fastCommandLatencyMs": 198.3060830000004,
+      "slowCommandLatencyMs": 992.585208,
+      "slowLargerThanFast": true
+    },
+    "runningForkSnapshotWait": {
+      "found": true,
+      "completedAt": "2026-12-15T07:55:06.399Z",
+      "attemptAt": "2026-12-15T07:54:57.608Z",
+      "attemptAfterWrite": true,
+      "waitedMs": 21983.559958
+    },
+    "running-fork-firstCommandMs": 338.1957919999986,
+    "running-fork-readinessSuite": {
+      "totalMs": 1646.1882499999992,
+      "probes": {
+        "first_file_byte": {
+          "order": 1,
+          "exitCode": 0,
+          "cliLatencyMs": 401.00795800000196,
+          "probeLatencyNs": 2457018,
+          "parsed": {
+            "bytes": 1,
+            "probe_latency_ns": 2457018
+          },
+          "stdoutPreview": "{\"commandId\":\"cmd_b9gbmxbkgxzy\",\"cwd\":\".\",\"exitCode\":0,\"finishedAt\":\"2026-12-15T07:55:11.605Z\",\"launcherFailed\":false,\"noticedMs\":11,\"oomKilled\":false,\"signal\":null,\"startMs\":2,\"startedAt\":\"2026-12-15T07:55:11.412Z\",\"stderr\":\"\",\"stderrTruncated\":false,\"stdout\":\"{\\\"bytes\\\": 1, \\\"probe_latency_ns\\\": 2457018}\\n\",\"stdoutTruncated\":false,\"success\":true,\"timedOut\":false}\n"
+        },
+        "full_file_checksum": {
+          "order": 2,
+          "exitCode": 0,
+          "cliLatencyMs": 346.33812500000204,
+          "probeLatencyNs": 967546,
+          "parsed": {
+            "sha256": "1d4278e194c466837c3ba38756b356331a8b132148f40350fb1abc19c6c92886",
+            "probe_latency_ns": 967546
+          },
+          "stdoutPreview": "{\"commandId\":\"cmd_xvuwuiymlpco\",\"cwd\":\".\",\"exitCode\":0,\"finishedAt\":\"2026-12-15T07:55:11.931Z\",\"launcherFailed\":false,\"noticedMs\":2,\"oomKilled\":false,\"signal\":null,\"startMs\":1,\"startedAt\":\"2026-12-15T07:55:11.837Z\",\"stderr\":\"\",\"stderrTruncated\":false,\"stdout\":\"{\\\"sha256\\\": \\\"1d4278e194c466837c3ba38756b356331a8b132148f40350fb1abc19c6c92886\\\", \\\"probe_latency_ns\\\": 967546}\\n\",\"stdoutTruncated\":false,\"success\":true,\"timedOut\":false}\n"
+        },
+        "docker_version": {
+          "order": 3,
+          "exitCode": 0,
+          "cliLatencyMs": 602.7278749999969,
+          "probeLatencyNs": null,
+          "parsed": null,
+          "stdoutPreview": "{\"commandId\":\"cmd_ngfklfytrsok\",\"cwd\":\".\",\"exitCode\":0,\"finishedAt\":\"2026-12-15T07:55:12.489Z\",\"launcherFailed\":false,\"noticedMs\":5,\"oomKilled\":false,\"signal\":null,\"startMs\":1,\"startedAt\":\"2026-12-15T07:55:12.406Z\",\"stderr\":\"\",\"stderrTruncated\":false,\"stdout\":\"Client: Docker Engine - Community\\n Version:           29.7.0\\n API version:       1.55\\n Go version:        go1.26.5\\n Git commit:        c1eba93\\n Built:             Thu Jul 30 20:20:28 2026\\n OS/Arch:           linux/amd64\\n Context:   "
+        },
+        "systemd_state": {
+          "order": 4,
+          "exitCode": 0,
+          "cliLatencyMs": 289.54995799999597,
+          "probeLatencyNs": null,
+          "parsed": null,
+          "stdoutPreview": "{\"commandId\":\"cmd_fa3ly7w3b8yc\",\"cwd\":\".\",\"exitCode\":0,\"finishedAt\":\"2026-12-15T07:55:12.853Z\",\"launcherFailed\":false,\"noticedMs\":3,\"oomKilled\":false,\"signal\":null,\"startMs\":1,\"startedAt\":\"2026-12-15T07:55:12.822Z\",\"stderr\":\"\",\"stderrTruncated\":false,\"stdout\":\"running\\n\",\"stdoutTruncated\":false,\"success\":true,\"timedOut\":false}\n"
+        }
+      },
+      "ordering": [
+        "first_file_byte",
+        "full_file_checksum",
+        "docker_version",
+        "systemd_state"
+      ],
+      "probeArmType": "full-probe-fixed-order"
+    },
+    "running-fork-streamSummary": {
+      "exists": true,
+      "path": "/home/user/mg-stream.jsonl",
+      "bytes": 44144,
+      "sha256": "9e8fdef5584998f2d97870dfd75ed854efd8f3c879eee14d739aaa6d28c5b5b3",
+      "records": 203,
+      "malformed": 0,
+      "first_seq": 0,
+      "last_seq": 202,
+      "contiguous": true,
+      "payload_chain_sha256": "692feb45e85282dbd73dac3fbef32d16cca6317412c963764b0a8ad234c45d1b",
+      "payload_mismatch_count": 0,
+      "payload_mismatch_seqs": [],
+      "boot_ids": [
+        "d6569108-ea5a-4667-b9f6-4df137763f75"
+      ],
+      "last_wall_ns": 1797321305311758600,
+      "last_mono_ns": 87679004528
+    },
+    "runningFork": {
+      "forkableAfterMs": 30850.242625000003,
+      "successfulAttempt": 1,
+      "snapshotObservedBeforeFork": true,
+      "snapshotObservationCaveat": "control-plane snapshot timestamps compared with local write completion; operational heuristic only, not a cross-machine clock ordering claim",
+      "markerWrittenAfterObservedSnapshot": true,
+      "markerExistsInFork": false,
+      "memoryProof": {
+        "processAliveAfterResume": false,
+        "firstSampleLastSeq": 40,
+        "secondSampleLastSeq": 40,
+        "seqDeltaWhileRunning": 0,
+        "bootIds": [
+          "d6569108-ea5a-4667-b9f6-4df137763f75"
+        ],
+        "interpretation": "processAliveAfterResume=true means the memory-proof process kept writing after resume. Nothing restarts it on a fresh machine, so this is direct evidence memory/process state survived. false means disk-only restore or process loss. The pre-stop baseline is not used because writes can enter the final stop snapshot after that baseline.",
+        "preForkSourceLastSeq": 45
+      },
+      "verification": {
+        "effectiveOk": true,
+        "reportedOk": true,
+        "failureCodes": [],
+        "parseOk": true,
+        "error": null
+      }
+    },
+    "runningForkAttempts": [
+      {
+        "attempt": 1,
+        "outcome": "success",
+        "snapshotFound": true,
+        "snapshotWaitMs": 21983.559958,
+        "timeToForkableMs": 30850.225084
+      }
+    ],
+    "prePlainStopStream": {
+      "exists": true,
+      "path": "/home/user/mg-stream.jsonl",
+      "bytes": 82786,
+      "sha256": "2fa953dcea6ec7d9074d66d8d756adf3a7edbcc0c6d35e2f55b53c244bdb7969",
+      "records": 380,
+      "malformed": 0,
+      "first_seq": 0,
+      "last_seq": 379,
+      "contiguous": true,
+      "payload_chain_sha256": "75131b29a6f6c1c27d6cc0d1e8b0bc143297228005035d08ecf532942eef42e7",
+      "payload_mismatch_count": 0,
+      "payload_mismatch_seqs": [],
+      "boot_ids": [
+        "d6569108-ea5a-4667-b9f6-4df137763f75"
+      ],
+      "last_wall_ns": 1797321323291991600,
+      "last_mono_ns": 105659236899
+    },
+    "plain-stop-remmapGeneration": 1797321323989522000,
+    "plainStopMs": 3555.501959000001,
+    "stopped-fork-plain-firstCommandMs": 524.9914159999971,
+    "stopped-fork-plain-readinessSuite": {
+      "totalMs": 2521.877625000001,
+      "probes": {
+        "first_file_byte": {
+          "order": 1,
+          "exitCode": 0,
+          "cliLatencyMs": 650.9113339999967,
+          "probeLatencyNs": 1356455,
+          "parsed": {
+            "bytes": 1,
+            "probe_latency_ns": 1356455
+          },
+          "stdoutPreview": "{\"commandId\":\"cmd_xmjsqvxfagpf\",\"cwd\":\".\",\"exitCode\":0,\"finishedAt\":\"2026-12-15T07:55:34.298Z\",\"launcherFailed\":false,\"noticedMs\":42,\"oomKilled\":false,\"signal\":null,\"startMs\":39,\"startedAt\":\"2026-12-15T07:55:33.867Z\",\"stderr\":\"\",\"stderrTruncated\":false,\"stdout\":\"{\\\"bytes\\\": 1, \\\"probe_latency_ns\\\": 1356455}\\n\",\"stdoutTruncated\":false,\"success\":true,\"timedOut\":false}\n"
+        },
+        "full_file_checksum": {
+          "order": 2,
+          "exitCode": 0,
+          "cliLatencyMs": 398.0917910000062,
+          "probeLatencyNs": 6391457,
+          "parsed": {
+            "sha256": "1d4278e194c466837c3ba38756b356331a8b132148f40350fb1abc19c6c92886",
+            "probe_latency_ns": 6391457
+          },
+          "stdoutPreview": "{\"commandId\":\"cmd_xoex1vs84sbg\",\"cwd\":\".\",\"exitCode\":0,\"finishedAt\":\"2026-12-15T07:55:34.705Z\",\"launcherFailed\":false,\"noticedMs\":4,\"oomKilled\":false,\"signal\":null,\"startMs\":2,\"startedAt\":\"2026-12-15T07:55:34.507Z\",\"stderr\":\"\",\"stderrTruncated\":false,\"stdout\":\"{\\\"sha256\\\": \\\"1d4278e194c466837c3ba38756b356331a8b132148f40350fb1abc19c6c92886\\\", \\\"probe_latency_ns\\\": 6391457}\\n\",\"stdoutTruncated\":false,\"success\":true,\"timedOut\":false}\n"
+        },
+        "docker_version": {
+          "order": 3,
+          "exitCode": 0,
+          "cliLatencyMs": 1197.8168749999968,
+          "probeLatencyNs": null,
+          "parsed": null,
+          "stdoutPreview": "{\"commandId\":\"cmd_ntccrdrtuemc\",\"cwd\":\".\",\"exitCode\":0,\"finishedAt\":\"2026-12-15T07:55:35.904Z\",\"launcherFailed\":false,\"noticedMs\":3,\"oomKilled\":false,\"signal\":null,\"startMs\":1,\"startedAt\":\"2026-12-15T07:55:34.894Z\",\"stderr\":\"\",\"stderrTruncated\":false,\"stdout\":\"Client: Docker Engine - Community\\n Version:           29.7.0\\n API version:       1.55\\n Go version:        go1.26.5\\n Git commit:        c1eba93\\n Built:             Thu Jul 30 20:20:28 2026\\n OS/Arch:           linux/amd64\\n Context:   "
+        },
+        "systemd_state": {
+          "order": 4,
+          "exitCode": 0,
+          "cliLatencyMs": 271.3579170000012,
+          "probeLatencyNs": null,
+          "parsed": null,
+          "stdoutPreview": "{\"commandId\":\"cmd_ydorustxpke8\",\"cwd\":\".\",\"exitCode\":0,\"finishedAt\":\"2026-12-15T07:55:36.174Z\",\"launcherFailed\":false,\"noticedMs\":6,\"oomKilled\":false,\"signal\":null,\"startMs\":1,\"startedAt\":\"2026-12-15T07:55:36.097Z\",\"stderr\":\"\",\"stderrTruncated\":false,\"stdout\":\"running\\n\",\"stdoutTruncated\":false,\"success\":true,\"timedOut\":false}\n"
+        }
+      },
+      "ordering": [
+        "first_file_byte",
+        "full_file_checksum",
+        "docker_version",
+        "systemd_state"
+      ],
+      "probeArmType": "full-probe-fixed-order"
+    },
+    "stopped-fork-plain-streamSummary": {
+      "exists": true,
+      "path": "/home/user/mg-stream.jsonl",
+      "bytes": 85852,
+      "sha256": "c790bce814f40d542caf4acc4dea35755e76c1c5543bcb6f81d7bf039335a3fb",
+      "records": 394,
+      "malformed": 0,
+      "first_seq": 0,
+      "last_seq": 393,
+      "contiguous": true,
+      "payload_chain_sha256": "134d7a0b49e8163793d0177b17847166e1a78551c1acfc90d9736fe67c18b960",
+      "payload_mismatch_count": 0,
+      "payload_mismatch_seqs": [],
+      "boot_ids": [
+        "d6569108-ea5a-4667-b9f6-4df137763f75"
+      ],
+      "last_wall_ns": 1797321324711643600,
+      "last_mono_ns": 107078889562
+    },
+    "stoppedForkPlainVerification": {
+      "effectiveOk": true,
+      "reportedOk": true,
+      "failureCodes": []
+    },
+    "warmResumeReadyMs": 637.9751249999972,
+    "warmResumeIdentityEvidence": {
+      "preStopIp": "ip_a",
+      "warmIp": "ip_a",
+      "sameIp": true,
+      "warmHydrated": true,
+      "note": "correlational evidence only; Boat does not guarantee same-machine warm resume"
+    },
+    "warmFirstCommandMs": 267.80425000000105,
+    "warm-resume-readinessSuite": {
+      "totalMs": 1118.8325830000103,
+      "probes": {
+        "first_file_byte": {
+          "order": 1,
+          "exitCode": 0,
+          "cliLatencyMs": 316.8232080000016,
+          "probeLatencyNs": 16040,
+          "parsed": {
+            "bytes": 1,
+            "probe_latency_ns": 16040
+          },
+          "stdoutPreview": "{\"commandId\":\"cmd_m00bxgsmk9zq\",\"cwd\":\".\",\"exitCode\":0,\"finishedAt\":\"2026-12-15T07:55:50.808Z\",\"launcherFailed\":false,\"noticedMs\":2,\"oomKilled\":false,\"signal\":null,\"startMs\":1,\"startedAt\":\"2026-12-15T07:55:50.780Z\",\"stderr\":\"\",\"stderrTruncated\":false,\"stdout\":\"{\\\"bytes\\\": 1, \\\"probe_latency_ns\\\": 16040}\\n\",\"stdoutTruncated\":false,\"success\":true,\"timedOut\":false}\n"
+        },
+        "full_file_checksum": {
+          "order": 2,
+          "exitCode": 0,
+          "cliLatencyMs": 309.8788749999949,
+          "probeLatencyNs": 244551,
+          "parsed": {
+            "sha256": "1d4278e194c466837c3ba38756b356331a8b132148f40350fb1abc19c6c92886",
+            "probe_latency_ns": 244551
+          },
+          "stdoutPreview": "{\"commandId\":\"cmd_wlfjh1hujdaa\",\"cwd\":\".\",\"exitCode\":0,\"finishedAt\":\"2026-12-15T07:55:51.113Z\",\"launcherFailed\":false,\"noticedMs\":2,\"oomKilled\":false,\"signal\":null,\"startMs\":1,\"startedAt\":\"2026-12-15T07:55:51.085Z\",\"stderr\":\"\",\"stderrTruncated\":false,\"stdout\":\"{\\\"sha256\\\": \\\"1d4278e194c466837c3ba38756b356331a8b132148f40350fb1abc19c6c92886\\\", \\\"probe_latency_ns\\\": 244551}\\n\",\"stdoutTruncated\":false,\"success\":true,\"timedOut\":false}\n"
+        },
+        "docker_version": {
+          "order": 3,
+          "exitCode": 0,
+          "cliLatencyMs": 207.46016699999745,
+          "probeLatencyNs": null,
+          "parsed": null,
+          "stdoutPreview": "{\"commandId\":\"cmd_ztk0xq5jn2qf\",\"cwd\":\".\",\"exitCode\":0,\"finishedAt\":\"2026-12-15T07:55:51.326Z\",\"launcherFailed\":false,\"noticedMs\":2,\"oomKilled\":false,\"signal\":null,\"startMs\":1,\"startedAt\":\"2026-12-15T07:55:51.306Z\",\"stderr\":\"\",\"stderrTruncated\":false,\"stdout\":\"Client: Docker Engine - Community\\n Version:           29.7.0\\n API version:       1.55\\n Go version:        go1.26.5\\n Git commit:        c1eba93\\n Built:             Thu Jul 30 20:20:28 2026\\n OS/Arch:           linux/amd64\\n Context:   "
+        },
+        "systemd_state": {
+          "order": 4,
+          "exitCode": 0,
+          "cliLatencyMs": 282.1215840000077,
+          "probeLatencyNs": null,
+          "parsed": null,
+          "stdoutPreview": "{\"commandId\":\"cmd_rtdnexk4emxw\",\"cwd\":\".\",\"exitCode\":0,\"finishedAt\":\"2026-12-15T07:55:51.610Z\",\"launcherFailed\":false,\"noticedMs\":2,\"oomKilled\":false,\"signal\":null,\"startMs\":1,\"startedAt\":\"2026-12-15T07:55:51.603Z\",\"stderr\":\"\",\"stderrTruncated\":false,\"stdout\":\"running\\n\",\"stdoutTruncated\":false,\"success\":true,\"timedOut\":false}\n"
+        }
+      },
+      "ordering": [
+        "first_file_byte",
+        "full_file_checksum",
+        "docker_version",
+        "systemd_state"
+      ],
+      "probeArmType": "full-probe-fixed-order"
+    },
+    "warmMemoryProof": {
+      "processAliveAfterResume": true,
+      "firstSampleLastSeq": 84,
+      "secondSampleLastSeq": 87,
+      "seqDeltaWhileRunning": 3,
+      "bootIds": [
+        "d6569108-ea5a-4667-b9f6-4df137763f75"
+      ],
+      "interpretation": "processAliveAfterResume=true means the memory-proof process kept writing after resume. Nothing restarts it on a fresh machine, so this is direct evidence memory/process state survived. false means disk-only restore or process loss. The pre-stop baseline is not used because writes can enter the final stop snapshot after that baseline.",
+      "preStopBaselineLastSeq": 76
+    },
+    "warmResumeVerification": {
+      "effectiveOk": true,
+      "reportedOk": false,
+      "failureCodes": [
+        "unexpected_present",
+        "unexpected_present"
+      ],
+      "note": "same-machine warm resume may legitimately retain /tmp and .boatignore exclusion controls"
+    },
+    "warmStreamSummary": {
+      "exists": true,
+      "path": "/home/user/mg-stream.jsonl",
+      "bytes": 95707,
+      "sha256": "76b8d692ccfd2489b18ad1e56a700f9e99d7137c31858b1c3bb99881247b1a79",
+      "records": 439,
+      "malformed": 0,
+      "first_seq": 0,
+      "last_seq": 438,
+      "contiguous": true,
+      "payload_chain_sha256": "42533438f088f0180c3571731f2b9397c901e2b99f7ea70e60bea08f97496a74",
+      "payload_mismatch_count": 0,
+      "payload_mismatch_seqs": [],
+      "boot_ids": [
+        "d6569108-ea5a-4667-b9f6-4df137763f75"
+      ],
+      "last_wall_ns": 1797321354243041300,
+      "last_mono_ns": 136610287334
+    },
+    "cold-plain-stop-remmapGeneration": 1797321354929144600,
+    "exact-stop-comparison-remmapGeneration": 1797321365883227000,
+    "exact-stopped-fork-firstCommandMs": 349.56745899999805,
+    "exact-stopped-fork-readinessSuite": {
+      "totalMs": 2383.1935829999857,
+      "probes": {
+        "first_file_byte": {
+          "order": 1,
+          "exitCode": 0,
+          "cliLatencyMs": 536.0449170000065,
+          "probeLatencyNs": 5058709,
+          "parsed": {
+            "bytes": 1,
+            "probe_latency_ns": 5058709
+          },
+          "stdoutPreview": "{\"commandId\":\"cmd_svmlxhjxviyj\",\"cwd\":\".\",\"exitCode\":0,\"finishedAt\":\"2026-12-15T07:56:48.848Z\",\"launcherFailed\":false,\"noticedMs\":7,\"oomKilled\":false,\"signal\":null,\"startMs\":1,\"startedAt\":\"2026-12-15T07:56:48.514Z\",\"stderr\":\"\",\"stderrTruncated\":false,\"stdout\":\"{\\\"bytes\\\": 1, \\\"probe_latency_ns\\\": 5058709}\\n\",\"stdoutTruncated\":false,\"success\":true,\"timedOut\":false}\n"
+        },
+        "full_file_checksum": {
+          "order": 2,
+          "exitCode": 0,
+          "cliLatencyMs": 286.9063329999917,
+          "probeLatencyNs": 5472713,
+          "parsed": {
+            "sha256": "1d4278e194c466837c3ba38756b356331a8b132148f40350fb1abc19c6c92886",
+            "probe_latency_ns": 5472713
+          },
+          "stdoutPreview": "{\"commandId\":\"cmd_jxmb3ygprcxg\",\"cwd\":\".\",\"exitCode\":0,\"finishedAt\":\"2026-12-15T07:56:49.133Z\",\"launcherFailed\":false,\"noticedMs\":2,\"oomKilled\":false,\"signal\":null,\"startMs\":2,\"startedAt\":\"2026-12-15T07:56:49.029Z\",\"stderr\":\"\",\"stderrTruncated\":false,\"stdout\":\"{\\\"sha256\\\": \\\"1d4278e194c466837c3ba38756b356331a8b132148f40350fb1abc19c6c92886\\\", \\\"probe_latency_ns\\\": 5472713}\\n\",\"stdoutTruncated\":false,\"success\":true,\"timedOut\":false}\n"
+        },
+        "docker_version": {
+          "order": 3,
+          "exitCode": 0,
+          "cliLatencyMs": 1316.5431249999965,
+          "probeLatencyNs": null,
+          "parsed": null,
+          "stdoutPreview": "{\"commandId\":\"cmd_r8dbxegkkys9\",\"cwd\":\".\",\"exitCode\":0,\"finishedAt\":\"2026-12-15T07:56:50.435Z\",\"launcherFailed\":false,\"noticedMs\":3,\"oomKilled\":false,\"signal\":null,\"startMs\":1,\"startedAt\":\"2026-12-15T07:56:49.354Z\",\"stderr\":\"\",\"stderrTruncated\":false,\"stdout\":\"Client: Docker Engine - Community\\n Version:           29.7.0\\n API version:       1.55\\n Go version:        go1.26.5\\n Git commit:        c1eba93\\n Built:             Thu Jul 30 20:20:28 2026\\n OS/Arch:           linux/amd64\\n Context:   "
+        },
+        "systemd_state": {
+          "order": 4,
+          "exitCode": 0,
+          "cliLatencyMs": 240.66245800000615,
+          "probeLatencyNs": null,
+          "parsed": null,
+          "stdoutPreview": "{\"commandId\":\"cmd_0d4f4l8jczc0\",\"cwd\":\".\",\"exitCode\":0,\"finishedAt\":\"2026-12-15T07:56:50.679Z\",\"launcherFailed\":false,\"noticedMs\":5,\"oomKilled\":false,\"signal\":null,\"startMs\":2,\"startedAt\":\"2026-12-15T07:56:50.666Z\",\"stderr\":\"\",\"stderrTruncated\":false,\"stdout\":\"running\\n\",\"stdoutTruncated\":false,\"success\":true,\"timedOut\":false}\n"
+        }
+      },
+      "ordering": [
+        "first_file_byte",
+        "full_file_checksum",
+        "docker_version",
+        "systemd_state"
+      ],
+      "probeArmType": "full-probe-fixed-order"
+    },
+    "exact-stopped-fork-streamSummary": {
+      "exists": false,
+      "path": "/home/user/mg-stream.jsonl"
+    },
+    "exactStoppedForkVerification": {
+      "effectiveOk": true,
+      "reportedOk": true,
+      "failureCodes": []
+    },
+    "coldResumeReadyMs": 3328.9361250000075,
+    "coldResumeIdentityEvidence": {
+      "preStopIp": "ip_a",
+      "coldIp": "ip_k",
+      "sameAsPreColdStopIp": false,
+      "coldHydrated": false
+    },
+    "coldFirstCommandMs": 353.88220900006127,
+    "cold-resume-readinessSuite": {
+      "totalMs": 1157.2579169999808,
+      "probes": {
+        "first_file_byte": {
+          "order": 1,
+          "exitCode": 0,
+          "cliLatencyMs": 226.92595800000709,
+          "probeLatencyNs": 186350,
+          "parsed": {
+            "bytes": 1,
+            "probe_latency_ns": 186350
+          },
+          "stdoutPreview": "{\"commandId\":\"cmd_fcmxwdet18fx\",\"cwd\":\".\",\"exitCode\":0,\"finishedAt\":\"2026-12-15T08:06:15.011Z\",\"launcherFailed\":false,\"noticedMs\":1,\"oomKilled\":false,\"signal\":null,\"startMs\":1,\"startedAt\":\"2026-12-15T08:06:14.978Z\",\"stderr\":\"\",\"stderrTruncated\":false,\"stdout\":\"{\\\"bytes\\\": 1, \\\"probe_latency_ns\\\": 186350}\\n\",\"stdoutTruncated\":false,\"success\":true,\"timedOut\":false}\n"
+        },
+        "full_file_checksum": {
+          "order": 2,
+          "exitCode": 0,
+          "cliLatencyMs": 295.9515830000164,
+          "probeLatencyNs": 275649,
+          "parsed": {
+            "sha256": "1d4278e194c466837c3ba38756b356331a8b132148f40350fb1abc19c6c92886",
+            "probe_latency_ns": 275649
+          },
+          "stdoutPreview": "{\"commandId\":\"cmd_wmtzdb6p12vs\",\"cwd\":\".\",\"exitCode\":0,\"finishedAt\":\"2026-12-15T08:06:15.248Z\",\"launcherFailed\":false,\"noticedMs\":1,\"oomKilled\":false,\"signal\":null,\"startMs\":1,\"startedAt\":\"2026-12-15T08:06:15.218Z\",\"stderr\":\"\",\"stderrTruncated\":false,\"stdout\":\"{\\\"sha256\\\": \\\"1d4278e194c466837c3ba38756b356331a8b132148f40350fb1abc19c6c92886\\\", \\\"probe_latency_ns\\\": 275649}\\n\",\"stdoutTruncated\":false,\"success\":true,\"timedOut\":false}\n"
+        },
+        "docker_version": {
+          "order": 3,
+          "exitCode": 0,
+          "cliLatencyMs": 282.0464159999974,
+          "probeLatencyNs": null,
+          "parsed": null,
+          "stdoutPreview": "{\"commandId\":\"cmd_5uhlf4fbmfvh\",\"cwd\":\".\",\"exitCode\":0,\"finishedAt\":\"2026-12-15T08:06:15.594Z\",\"launcherFailed\":false,\"noticedMs\":1,\"oomKilled\":false,\"signal\":null,\"startMs\":1,\"startedAt\":\"2026-12-15T08:06:15.569Z\",\"stderr\":\"\",\"stderrTruncated\":false,\"stdout\":\"Client: Docker Engine - Community\\n Version:           29.7.0\\n API version:       1.55\\n Go version:        go1.26.5\\n Git commit:        c1eba93\\n Built:             Thu Jul 30 20:20:28 2026\\n OS/Arch:           linux/amd64\\n Context:   "
+        },
+        "systemd_state": {
+          "order": 4,
+          "exitCode": 0,
+          "cliLatencyMs": 347.28891700005624,
+          "probeLatencyNs": null,
+          "parsed": null,
+          "stdoutPreview": "{\"commandId\":\"cmd_qzlr9p6ksewm\",\"cwd\":\".\",\"exitCode\":0,\"finishedAt\":\"2026-12-15T08:06:15.943Z\",\"launcherFailed\":false,\"noticedMs\":1,\"oomKilled\":false,\"signal\":null,\"startMs\":1,\"startedAt\":\"2026-12-15T08:06:15.927Z\",\"stderr\":\"\",\"stderrTruncated\":false,\"stdout\":\"running\\n\",\"stdoutTruncated\":false,\"success\":true,\"timedOut\":false}\n"
+        }
+      },
+      "ordering": [
+        "first_file_byte",
+        "full_file_checksum",
+        "docker_version",
+        "systemd_state"
+      ],
+      "probeArmType": "full-probe-fixed-order"
+    },
+    "coldMemoryProof": {
+      "processAliveAfterResume": false,
+      "firstSampleLastSeq": 91,
+      "secondSampleLastSeq": 91,
+      "seqDeltaWhileRunning": 0,
+      "bootIds": [
+        "d6569108-ea5a-4667-b9f6-4df137763f75"
+      ],
+      "interpretation": "processAliveAfterResume=true means the memory-proof process kept writing after resume. Nothing restarts it on a fresh machine, so this is direct evidence memory/process state survived. false means disk-only restore or process loss. The pre-stop baseline is not used because writes can enter the final stop snapshot after that baseline.",
+      "preStopBaselineLastSeq": 89
+    },
+    "cold-resume-readiness": {
+      "fastCommandLatencyMs": 353.88220900006127,
+      "slowCommandLatencyMs": 1293.610667000059,
+      "slowLargerThanFast": true
+    },
+    "coldResumeVerification": {
+      "effectiveOk": true,
+      "reportedOk": true,
+      "failureCodes": [],
+      "unexpectedPresent": []
+    },
+    "coldStreamSummary": {
+      "exists": true,
+      "path": "/home/user/mg-stream.jsonl",
+      "bytes": 98773,
+      "sha256": "93085fee7b412510a14d48189bce127d5866f2ea5d125d54d211c48eeb88a21d",
+      "records": 453,
+      "malformed": 0,
+      "first_seq": 0,
+      "last_seq": 452,
+      "contiguous": true,
+      "payload_chain_sha256": "3c1069cf9167267261cf258650d113be0bcd8a688345cd325895cb5071edea52",
+      "payload_mismatch_count": 0,
+      "payload_mismatch_seqs": [],
+      "boot_ids": [
+        "d6569108-ea5a-4667-b9f6-4df137763f75"
+      ],
+      "last_wall_ns": 1797321355673814300,
+      "last_mono_ns": 138041060035
+    }
+  },
+  "verificationRecords": [
+    {
+      "arm": "main-source-source",
+      "sandboxId": "bx_mbmvasp5",
+      "effectiveOk": true,
+      "reportedOk": true,
+      "failureCodes": [],
+      "latencyMs": 458.5635000000002
+    },
+    {
+      "arm": "running-fork",
+      "sandboxId": "bx_uvt7x6bk",
+      "effectiveOk": true,
+      "reportedOk": true,
+      "failureCodes": [],
+      "latencyMs": 333.3842080000031
+    },
+    {
+      "arm": "stopped-fork-plain",
+      "sandboxId": "bx_4c8qnutt",
+      "effectiveOk": true,
+      "reportedOk": true,
+      "failureCodes": [],
+      "latencyMs": 618.0843339999992
+    },
+    {
+      "arm": "warm-resume",
+      "sandboxId": "bx_mbmvasp5",
+      "effectiveOk": true,
+      "reportedOk": false,
+      "failureCodes": [
+        "unexpected_present",
+        "unexpected_present"
+      ],
+      "latencyMs": 235.59095800000068
+    },
+    {
+      "arm": "exact-stop-comparison-source",
+      "sandboxId": "bx_z7m3ghbx",
+      "effectiveOk": true,
+      "reportedOk": true,
+      "failureCodes": [],
+      "latencyMs": 377.546417000005
+    },
+    {
+      "arm": "exact-stopped-fork",
+      "sandboxId": "bx_hvtw9bt4",
+      "effectiveOk": true,
+      "reportedOk": true,
+      "failureCodes": [],
+      "latencyMs": 305.96904200001154
+    },
+    {
+      "arm": "cold-resume",
+      "sandboxId": "bx_mbmvasp5",
+      "effectiveOk": true,
+      "reportedOk": true,
+      "failureCodes": [],
+      "latencyMs": 366.36175000004005
+    }
+  ],
+  "skips": [],
+  "errors": [],
+  "resources": [
+    {
+      "id": "bx_mbmvasp5",
+      "role": "main-source",
+      "createdAtMs": 1797321279557,
+      "deleted": true
+    },
+    {
+      "id": "bx_uvt7x6bk",
+      "role": "running-fork",
+      "createdAtMs": 1797321308536,
+      "deleted": true
+    },
+    {
+      "id": "bx_4c8qnutt",
+      "role": "stopped-fork-plain",
+      "createdAtMs": 1797321328217,
+      "deleted": true
+    },
+    {
+      "id": "bx_z7m3ghbx",
+      "role": "exact-source",
+      "createdAtMs": 1797321359231,
+      "deleted": true
+    },
+    {
+      "id": "bx_hvtw9bt4",
+      "role": "exact-stopped-fork",
+      "createdAtMs": 1797321403382,
+      "deleted": true
+    }
+  ],
+  "rateLimitWaitMs": 0
+}
