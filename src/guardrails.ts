@@ -89,18 +89,20 @@ export function buildArmPlan(limits: LimitsSnapshot): ArmPlan {
     .filter((value): value is number => value != null)
     .reduce((minimum, value) => Math.min(minimum, value), Number.POSITIVE_INFINITY);
   const boundedRemaining = Number.isFinite(startsRemaining) ? startsRemaining : MAX_SPIKE_STARTS;
-  const runningFork = boundedRemaining >= 5;
-  const exactComparison = boundedRemaining >= 7;
   const requiredStarts = 4;
-  const plannedStarts = requiredStarts + (runningFork ? 1 : 0) + (exactComparison ? 2 : 0);
+  const runningForkWorstCaseStarts = 3;
+  const exactComparisonStarts = 2;
+  const runningFork = boundedRemaining >= requiredStarts + runningForkWorstCaseStarts;
+  const exactComparison = boundedRemaining >= requiredStarts + runningForkWorstCaseStarts + exactComparisonStarts;
+  const plannedStarts = requiredStarts + (runningFork ? runningForkWorstCaseStarts : 0) + (exactComparison ? exactComparisonStarts : 0);
   const worstCaseComputeSeconds =
     SOURCE_TTL_SECONDS +
     FORK_TTL_SECONDS +
-    (runningFork ? FORK_TTL_SECONDS : 0) +
+    (runningFork ? runningForkWorstCaseStarts * FORK_TTL_SECONDS : 0) +
     (exactComparison ? SOURCE_TTL_SECONDS + FORK_TTL_SECONDS : 0);
   const reasons = [];
-  if (!runningFork) reasons.push('running fork disabled: fewer than five starts remain in account windows');
-  if (!exactComparison) reasons.push('exact comparison disabled: fewer than seven starts remain in account windows');
+  if (!runningFork) reasons.push('running fork disabled: fewer than seven starts remain in account windows');
+  if (!exactComparison) reasons.push('exact comparison disabled: fewer than nine starts remain in account windows');
   return { runningFork, exactComparison, requiredStarts, plannedStarts, worstCaseComputeSeconds, reasons };
 }
 

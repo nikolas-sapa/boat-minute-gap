@@ -6,9 +6,9 @@ This directory contains publication-safe copies of append-only minute-gap event 
 
 - IPv4 and IPv6 literals are replaced with per-run pseudonyms: `ip_a`, `ip_b`, and so on. SSH endpoint ports are left intact.
 - Token-shaped strings are redacted: bearer and basic authorization material, cookie header values, Boat tokens, minute-gap memory tokens, JWTs, common API-token formats, URL credentials, secret query parameters, and secret-looking `key=value` assignments.
-- Fields whose names contain `cookie`, `authorization`, or `session` are dropped case-insensitively. Fields whose names indicate tokens, secrets, passwords, API keys, or private keys are replaced with `[REDACTED]`.
+- Fields whose names contain `cookie`, `authorization`, `session`, or `credential` are dropped case-insensitively. Fields whose names indicate tokens, secrets, passwords, API keys, private keys, cookies, sessions, or credentials are replaced with `[REDACTED]` regardless of value length when they are not dropped.
 - `stdout`, `stderr`, `stdoutPreview`, and `stderrPreview` values are at most 500 post-redaction characters including the truncation marker. The marker records how many post-redaction characters were omitted.
-- Boat account display names, account IDs, and public sandbox subdomains are replaced with per-run pseudonyms. Email addresses and local macOS home-directory paths are redacted.
+- Boat account display names, account IDs, and public sandbox subdomains are replaced with per-run pseudonyms, including subdomains embedded in `*.on.boat.dev` hostnames in free-form strings. Email addresses and local macOS home-directory paths are redacted.
 
 The first four bullet points are required for publication safety. The account, hostname, email, and home-path redactions are additional hygiene because those values are irrelevant to the measured claims.
 

@@ -187,6 +187,24 @@ test('verdict-only fallback timeline renders when raw events are unavailable', (
   assert.ok(html.includes('verdict-only fallback'));
 });
 
+test('visuals resolve evidence jsonl as a public-tree fallback', () => {
+  const base = mkdtempSync(join(tmpdir(), 'mg-visuals-evidence-'));
+  const verdictsDir = join(base, 'data', 'verdicts');
+  const evidenceDir = join(base, 'evidence');
+  mkdirSync(verdictsDir, { recursive: true });
+  mkdirSync(evidenceDir, { recursive: true });
+  const verdict = verdictNewSchema();
+  const verdictPath = join(verdictsDir, `${verdict.runId}.json`);
+  writeFileSync(verdictPath, JSON.stringify(verdict));
+  writeFileSync(join(evidenceDir, `${verdict.runId}.jsonl`), rawEventsJsonl());
+  const result = writeVisuals([verdictPath], join(base, 'reports'));
+  assert.equal(result.runs, 1);
+  const html = readFileSync(result.out, 'utf8');
+  assert.ok(html.includes('write cutoff'));
+  assert.ok(html.includes('fork ready'));
+  assert.equal(html.includes('verdict-only fallback'), false);
+});
+
 test('spreadLabels preserves order and separation without overlap', () => {
   const clustered = [30, 966, 977, 982, 991, 1049];
   const out = spreadLabels(clustered, 132, 70, 1050);

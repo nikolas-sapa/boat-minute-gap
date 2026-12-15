@@ -2,7 +2,7 @@
 
 [![Interactive atlas](https://img.shields.io/badge/interactive-atlas-006BFF?style=flat-square)](https://boat-fork-survival-atlas.lovable.app)
 [![Evidence](https://img.shields.io/badge/evidence-sha256%20verified-006BFF?style=flat-square)](evidence/)
-[![Tests](https://img.shields.io/badge/tests-27%2F27%20passing-006BFF?style=flat-square)](#reproduce)
+[![Tests](https://img.shields.io/badge/tests-38%2F38%20passing-006BFF?style=flat-square)](#reproduce)
 
 ![Visual abstract: a live source stream crosses a snapshot data cut into a disk-only fork, with headline measurements 38.8 s, 1.504 s, 531 ms, and 3330 ms.](docs/assets/hero.svg)
 

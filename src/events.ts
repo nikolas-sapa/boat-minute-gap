@@ -13,7 +13,7 @@ export type EventFields = {
   details?: Record<string, unknown>;
 };
 
-const sensitiveKey = /token|secret|password|authorization|cookie|api[-_]?key|private[-_]?key/i;
+const sensitiveKey = /token|secret|password|authorization|cookie|session|credential|api[-_]?key|private[-_]?key/i;
 const maxStoredString = 128 * 1024;
 
 export function hashText(value: string): string {
@@ -33,8 +33,9 @@ function redactString(value: string): string {
   out = out.replace(/\bboat_[A-Za-z0-9_-]{8,}\b/g, 'boat_[REDACTED]');
   out = out.replace(/\bbsh_[A-Za-z0-9_-]{8,}\b/g, 'bsh_[REDACTED]');
   out = out.replace(/\bmg-spike-[A-Za-z0-9-]{12,}\b/g, 'mg-spike-[REDACTED]');
+  out = out.replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}\b/g, '[REDACTED JWT]');
   out = out.replace(/([?&](?:token|key|access_token|api_key)=)[^&\s]+/gi, '$1[REDACTED]');
-  out = out.replace(/\b((?:api[-_]?key|access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|session[-_]?token|session|secret|password|passwd|token|key)=)[A-Za-z0-9+/_.-]{20,}={0,2}(?![A-Za-z0-9+/_=.-])/gi, '$1[REDACTED]');
+  out = out.replace(/\b((?:api[-_]?key|access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|session[-_]?token|session|cookie|credential|secret|password|passwd|token|key)=)[A-Za-z0-9+/_.-]+={0,2}(?![A-Za-z0-9+/_=.-])/gi, '$1[REDACTED]');
   out = out.replace(/\b([A-Za-z][A-Za-z0-9_.-]{1,32}=)[A-Za-z0-9+/]{20,}={0,2}(?![A-Za-z0-9+/=])/gi, '$1[REDACTED]');
   if (out.length > maxStoredString) return `${out.slice(0, maxStoredString)}\n[TRUNCATED ${out.length - maxStoredString} CHARS]`;
   return out;

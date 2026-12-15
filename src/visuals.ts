@@ -922,7 +922,10 @@ function resolveRawEventsPath(verdict: AnyObject, verdictPath: string): string |
   const candidates: string[] = [];
   if (typeof verdict.rawJsonl === 'string') candidates.push(verdict.rawJsonl);
   if (/^[A-Za-z0-9_-]+$/.test(runId)) {
-    candidates.push(join(dirname(dirname(verdictPath)), 'raw', `${runId}.jsonl`));
+    const verdictParent = dirname(dirname(verdictPath));
+    candidates.push(join(verdictParent, 'raw', `${runId}.jsonl`));
+    candidates.push(join(dirname(verdictParent), 'evidence', `${runId}.jsonl`));
+    candidates.push(join(verdictParent, 'evidence', `${runId}.jsonl`));
   }
   for (const candidate of candidates) {
     try {

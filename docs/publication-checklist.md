@@ -1,5 +1,7 @@
 # Publication checklist
 
+**Historical pre-release document.** The blockers and gates below were used before the initial public release and are preserved for provenance. The original blockers are resolved in the public repository; this file is not the current post-release update procedure.
+
 Pre-publication gate for this repository. Run commands from the repository root unless a command says otherwise. A green test suite is not sufficient: every gate in this file must pass before the repository or a release snapshot is made public.
 
 ## Known blockers as of 2026-12-14

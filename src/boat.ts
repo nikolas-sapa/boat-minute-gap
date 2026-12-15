@@ -151,13 +151,19 @@ function findSandboxIdCandidatesIn(value: unknown): SandboxIdCandidate[] {
   return candidates;
 }
 
-export function extractSandboxId(stdout: string, excludeId?: string): string | null {
+type ExtractSandboxIdOptions = {
+  allowTextFallback?: boolean;
+};
+
+export function extractSandboxId(stdout: string, excludeId?: string, options: ExtractSandboxIdOptions = {}): string | null {
   const candidates: SandboxIdCandidate[] = [];
   for (const parsed of parseJsonLines(stdout)) candidates.push(...findSandboxIdCandidatesIn(parsed));
   const found = chooseSandboxId(candidates, excludeId);
   if (found) return found;
-  for (const match of stdout.matchAll(/\b(?:bx|sb|sandbox)_[A-Za-z0-9_-]+\b/g)) {
-    if (match[0] !== excludeId) return match[0];
+  if (options.allowTextFallback === true) {
+    for (const match of stdout.matchAll(/\b(?:bx|sb|sandbox)_[A-Za-z0-9_-]+\b/g)) {
+      if (match[0] !== excludeId) return match[0];
+    }
   }
   return null;
 }

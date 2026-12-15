@@ -15,7 +15,7 @@
 
 ## Successful measurements
 
-Run: `data/raw/live-1797167039562.jsonl`
+Run provenance: private unpublished raw log `data/raw/live-1797167039562.jsonl`. This debugging log is not part of the public evidence bundle; readers should use the published sanitized measurement logs under `evidence/*.jsonl` instead.
 
 | Measurement | Result |
 |---|---:|
@@ -33,7 +33,7 @@ Interpretation boundary: these are single-run CLI-observed timings, not distribu
 
 ## Important anomaly, not yet a claim
 
-In the focused exact-stop/warm-resume probe (`data/raw/focus-1797167249.jsonl`), the resumed sandbox failed only these two restored-mode exclusion checks:
+In the focused exact-stop/warm-resume probe (private unpublished raw provenance: `data/raw/focus-1797167249.jsonl`), the resumed sandbox failed only these two restored-mode exclusion checks:
 
 - `boatignored/ignored-output.bin` was present
 - `/tmp/minute-gap-control.bin` was present
@@ -81,7 +81,7 @@ GO, with required corrections before campaign data is trusted:
 
 ## Orchestrated MVP run — spike-1797196689634-7389fcdf0275dae9
 
-First full `src/spike.ts` live run completed with `ok=true`, zero harness errors, all resources deleted, and account `activeSandboxes=0` afterward. It used 6 starts and 65 billable small-machine seconds (about $0.00065 before plan accounting). Raw evidence: `data/raw/spike-1797196689634-7389fcdf0275dae9.jsonl`; verdict: `data/verdicts/spike-1797196689634-7389fcdf0275dae9.json`.
+First full `src/spike.ts` live run completed with `ok=true`, zero harness errors, all resources deleted, and account `activeSandboxes=0` afterward. It used 6 starts and 65 billable small-machine seconds (about $0.00065 before plan accounting). Private unpublished provenance: raw evidence `data/raw/spike-1797196689634-7389fcdf0275dae9.jsonl`; verdict `data/verdicts/spike-1797196689634-7389fcdf0275dae9.json`. Public evidence: `evidence/spike-1797196689634-7389fcdf0275dae9.jsonl` and `evidence/spike-1797196689634-7389fcdf0275dae9.verdict.json`.
 
 Key single-run observations, not distributions:
 

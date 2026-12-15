@@ -42,11 +42,18 @@ test('evidence packaging pseudonymizes ips, strips token shapes, and preserves e
           endpoint: `${ipv4}:2201`,
           subdomain: sandboxHost,
           url: `https://${sandboxHost}.on.boat.dev`,
+          freeformHost: 'https://freeform-node-xyz.on.boat.dev/health',
+          freeformHostAgain: 'freeform-node-xyz.on.boat.dev',
           authorization: `Bearer ${bearerToken}`,
           Cookie: 'sessionid=abcdefghijklmnopqrstuvwxyz',
           session: { id: 'abcdef' + '123456' },
         },
         apiKey: 'not-token-shaped-but-still-secret',
+        token: 'x',
+        shortApiKey: 'a',
+        shortCookie: 'c',
+        shortSession: 's',
+        credential: 'z',
         stdout: `ipv6=${ipv6} memory=${memoryToken} ${'x'.repeat(700)}`,
         stdoutSha256: hash,
         stderrPreview: 'e'.repeat(600),
@@ -115,13 +122,15 @@ test('evidence packaging pseudonymizes ips, strips token shapes, and preserves e
   assert.ok(nested.endpoint.startsWith(`${nested.firstIp}:`));
   assert.equal(nested.subdomain.startsWith('host_'), true);
   assert.equal(nested.url, `https://${nested.subdomain}.on.boat.dev`);
+  assert.match(nested.freeformHost, /^https:\/\/host_[a-z]+\.on\.boat\.dev\/health$/);
+  assert.equal(nested.freeformHostAgain, nested.freeformHost.match(/host_[a-z]+/)?.[0] + '.on.boat.dev');
   assert.equal(nested.ipv6, sanitizedRows[1].details.again.ipv6);
   assert.equal(sanitizedRows[1].details.again.expandedIpv6, nested.ipv6);
   assert.equal(sanitizedRows[2].details.measurements.warmResumeIdentityEvidence.preStopIp, nested.ipv6);
   assert.equal(sanitizedRows[2].details.measurements.warmResumeIdentityEvidence.warmIp, nested.ipv6);
   assert.equal(sanitizedRows[2].details.measurements.warmResumeIdentityEvidence.sameIp, true);
 
-  for (const secret of [ipv4, otherIpv4, ipv6, expandedIpv6, memoryToken, boatToken, bearerToken, assignedSecret, sandboxHost, 'urlsecret']) {
+  for (const secret of [ipv4, otherIpv4, ipv6, expandedIpv6, memoryToken, boatToken, bearerToken, assignedSecret, sandboxHost, 'freeform-node-xyz', 'urlsecret']) {
     assert.equal(sanitizedText.includes(secret), false, `secret or ip survived: ${secret}`);
   }
   assert.ok(sanitizedText.includes(`sha256=${hash}`));
@@ -130,6 +139,11 @@ test('evidence packaging pseudonymizes ips, strips token shapes, and preserves e
   assert.equal('Cookie' in nested, false);
   assert.equal('session' in nested, false);
   assert.equal(sanitizedRows[0].details.apiKey, '[REDACTED]');
+  assert.equal(sanitizedRows[0].details.token, '[REDACTED]');
+  assert.equal(sanitizedRows[0].details.shortApiKey, '[REDACTED]');
+  assert.equal('shortCookie' in sanitizedRows[0].details, false);
+  assert.equal('shortSession' in sanitizedRows[0].details, false);
+  assert.equal('credential' in sanitizedRows[0].details, false);
   assert.equal(sanitizedText.includes('/Users/evidence-user'), false);
   assert.ok(sanitizedText.includes('[HOME]/project/data/raw/evidence-test.jsonl'));
 
@@ -144,7 +158,7 @@ test('evidence packaging pseudonymizes ips, strips token shapes, and preserves e
   assert.equal(result.manifest.redactions.ipv4Pseudonymized > 0, true);
   assert.equal(result.manifest.redactions.ipv6Pseudonymized > 0, true);
   assert.equal(result.manifest.redactions.tokenShapedStringsRedacted > 0, true);
-  assert.equal(result.manifest.redactions.sensitiveFieldsDropped, 3);
+  assert.equal(result.manifest.redactions.sensitiveFieldsDropped, 6);
   assert.equal(result.manifest.redactions.stdoutStderrTruncated, 2);
   assert.equal(readFileSync(result.readmePath, 'utf8').includes('Commit `evidence/README.md`'), true);
 });

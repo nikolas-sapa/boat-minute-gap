@@ -21,7 +21,7 @@ Live mode must refuse to run unless all pass:
 
 1. `boat limits --all --json` or equivalent succeeds.
 2. Starts used plus planned starts remain within documented/account caps.
-3. Compute used plus planned worst-case compute remains below 1 hour for spike.
+3. Compute used plus planned worst-case compute remains below the harness self-imposed 9000-second budget. This is a worst-case guardrail, not an expected cost: completed measurement runs used about 40-65 billable small-machine seconds.
 4. Concurrent count never exceeds 2.
 5. Every sandbox TTL is <=15 minutes.
 6. Live mode requires explicit `--live` plus `MINUTE_GAP_ALLOW_LIVE=1`.

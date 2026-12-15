@@ -8,8 +8,8 @@ import { extractSandboxId, parseInfo, parseSandboxes } from '../src/boat.ts';
 import { buildArmPlan, evaluatePreflight, normalizeLimits } from '../src/guardrails.ts';
 import { assessVerification } from '../src/verify.ts';
 import { writeRunArtifacts } from '../src/artifacts.ts';
-import { writeReport } from '../src/report.ts';
-import { execPayloadStdout } from '../src/spike.ts';
+import { renderReport, writeReport } from '../src/report.ts';
+import { cleanupOwnershipProblem, execPayloadStdout, memoryProofMeasurementUsable, streamSummaryMeasurementUsable } from '../src/spike.ts';
 
 function limitsJson(overrides: Record<string, unknown> = {}) {
   return JSON.stringify({
@@ -120,7 +120,8 @@ test('guardrail preflight accepts small-only capped plan when windows are clean'
   const plan = buildArmPlan(limits);
   assert.equal(plan.runningFork, true);
   assert.equal(plan.exactComparison, true);
-  assert.equal(plan.plannedStarts, 7);
+  assert.equal(plan.plannedStarts, 9);
+  assert.equal(plan.worstCaseComputeSeconds, 3000);
   assert.ok(plan.plannedStarts <= 10);
   assert.deepEqual(evaluatePreflight(limits, plan), []);
 });
@@ -185,4 +186,173 @@ test('exec envelope stdout unwraps and bare ok envelopes never verify', () => {
   assert.equal(bare.reportedOk, false);
   assert.equal(bare.effectiveOk, false);
   assert.match(bare.error ?? '', /fixture report/);
+});
+
+test('sandbox id extraction does not trust error prose by default', () => {
+  const prose = 'fork failed: source bx_source123 has no completed snapshot';
+  assert.equal(extractSandboxId(prose), null);
+  assert.equal(extractSandboxId(prose, undefined, { allowTextFallback: true }), 'bx_source123');
+});
+
+test('cleanup ownership check requires the current run label', () => {
+  assert.equal(cleanupOwnershipProblem('run-a', { labels: { run: 'run-a' } }, 0), null);
+  assert.match(cleanupOwnershipProblem('run-a', { labels: { run: 'run-b' } }, 0) ?? '', /ownership mismatch/);
+  assert.match(cleanupOwnershipProblem('run-a', { labels: {} }, 0) ?? '', /ownership unknown/);
+  assert.match(cleanupOwnershipProblem('run-a', null, 1) ?? '', /ownership check failed/);
+});
+
+test('event redaction covers short sensitive key values and JWTs', () => {
+  const jwt = `eyJ${'a'.repeat(12)}.${'b'.repeat(12)}.${'c'.repeat(8)}`;
+  const redacted = redactValue({
+    token: 'x',
+    api_key: 'a',
+    session: 's',
+    cookie: 'c',
+    credential: 'z',
+    freeform: `token=x api_key=a session=s cookie=c credential=z jwt=${jwt}`,
+  }) as any;
+  for (const key of ['token', 'api_key', 'session', 'cookie', 'credential']) {
+    assert.equal(redacted[key], '[REDACTED]');
+  }
+  for (const secret of ['token=x', 'api_key=a', 'session=s', 'cookie=c', 'credential=z', jwt]) {
+    assert.equal(redacted.freeform.includes(secret), false, `secret survived: ${secret}`);
+  }
+  assert.ok(redacted.freeform.includes('[REDACTED JWT]'));
+});
+
+test('verification fails closed when ok true contradicts failing rows', () => {
+  const report = JSON.stringify({
+    ok: true,
+    mode: 'restored',
+    passed: 2,
+    failed: 1,
+    results: [
+      { path: 'manifest.json', status: 'pass' },
+      { path: 'files/a.bin', status: 'fail', code: 'hash_mismatch' },
+    ],
+  });
+  const assessment = assessVerification(report);
+  assert.equal(assessment.reportedOk, true);
+  assert.equal(assessment.effectiveOk, false);
+  assert.match(assessment.error ?? '', /contradicts/);
+});
+
+test('verification fails closed when failed count contradicts failing rows', () => {
+  const report = JSON.stringify({
+    ok: true,
+    mode: 'restored',
+    passed: 1,
+    failed: 1,
+    results: [{ path: 'manifest.json', status: 'pass' }],
+  });
+  const assessment = assessVerification(report);
+  assert.equal(assessment.effectiveOk, false);
+  assert.match(assessment.error ?? '', /failed count 1 contradicts 0/);
+});
+
+test('verification consistency checks survive noisy stdout wrappers', () => {
+  const clean = JSON.stringify({
+    ok: true,
+    mode: 'restored',
+    passed: 1,
+    failed: 0,
+    results: [{ path: 'manifest.json', status: 'pass' }],
+  });
+  const contradictory = JSON.stringify({
+    ok: true,
+    mode: 'restored',
+    passed: 1,
+    failed: 0,
+    results: [{ path: 'files/a.bin', status: 'fail', code: 'hash_mismatch' }],
+  });
+  assert.equal(assessVerification(`noise before\n${clean}\nnoise after`).effectiveOk, true);
+  assert.equal(assessVerification(`noise before\n${contradictory}\nnoise after`).effectiveOk, false);
+});
+
+test('conflicting sqlite_ok and sqlite_corrupt rows never verify', () => {
+  const report = JSON.stringify({
+    ok: true,
+    mode: 'restored',
+    passed: 1,
+    failed: 0,
+    results: [
+      { path: 'db/state.sqlite', status: 'pass', code: 'sqlite_ok' },
+      { path: 'db/state.sqlite', status: 'fail', code: 'sqlite_corrupt' },
+    ],
+  });
+  const assessment = assessVerification(report);
+  assert.equal(assessment.reportedOk, true);
+  assert.equal(assessment.sqliteOk, false);
+  assert.equal(assessment.effectiveOk, false);
+});
+
+test('measurement evidence validators reject missing or unparseable summaries', () => {
+  const stream = {
+    exists: true,
+    records: 2,
+    malformed: 0,
+    contiguous: true,
+    payload_mismatch_count: 0,
+  };
+  assert.equal(streamSummaryMeasurementUsable(stream), true);
+  assert.equal(streamSummaryMeasurementUsable(null), false);
+  assert.equal(streamSummaryMeasurementUsable({ ...stream, exists: false }), false);
+  assert.equal(streamSummaryMeasurementUsable({ ...stream, records: 0 }), false);
+
+  const memory = {
+    processAliveAfterResume: false,
+    firstSampleLastSeq: 10,
+    secondSampleLastSeq: 10,
+    seqDeltaWhileRunning: 0,
+  };
+  assert.equal(memoryProofMeasurementUsable(memory), true);
+  assert.equal(memoryProofMeasurementUsable({ ...memory, processAliveAfterResume: null }), false);
+  assert.equal(memoryProofMeasurementUsable(null), false);
+});
+
+test('running-fork retries are charged as worst-case starts and compute', () => {
+  const atSeven = JSON.parse(limitsJson());
+  atSeven.starts.day.remaining = 7;
+  atSeven.starts.hour.remaining = 7;
+  const sevenLimits = normalizeLimits(JSON.stringify(atSeven));
+  assert.ok(sevenLimits);
+  const sevenPlan = buildArmPlan(sevenLimits);
+  assert.equal(sevenPlan.runningFork, true);
+  assert.equal(sevenPlan.exactComparison, false);
+  assert.equal(sevenPlan.plannedStarts, 7);
+  assert.equal(sevenPlan.worstCaseComputeSeconds, 900 + 240 + 3 * 240);
+
+  const atSix = JSON.parse(limitsJson());
+  atSix.starts.day.remaining = 6;
+  atSix.starts.hour.remaining = 6;
+  const sixLimits = normalizeLimits(JSON.stringify(atSix));
+  assert.ok(sixLimits);
+  const sixPlan = buildArmPlan(sixLimits);
+  assert.equal(sixPlan.runningFork, false);
+  assert.equal(sixPlan.plannedStarts, 4);
+});
+
+test('report stream pass requires zero malformed records', () => {
+  const stream = (malformed: number) => ({ contiguous: true, payload_mismatch_count: 0, malformed });
+  const verdict = (malformed: number) => ({
+    runId: 'stream-malformed-test',
+    ok: true,
+    cleanupOk: true,
+    starts: {},
+    costSeconds: {},
+    skips: [],
+    errors: [],
+    measurements: {
+      'stopped-fork-plain-streamSummary': stream(malformed),
+      'exact-stopped-fork-streamSummary': stream(0),
+      warmStreamSummary: stream(0),
+      coldStreamSummary: stream(0),
+      stoppedForkPlainVerification: { effectiveOk: true, unexpectedPresent: [] },
+      exactStoppedForkVerification: { effectiveOk: true, unexpectedPresent: [] },
+      warmResumeVerification: { effectiveOk: true, unexpectedPresent: [] },
+      coldResumeVerification: { effectiveOk: true, unexpectedPresent: [] },
+    },
+  });
+  assert.equal(renderReport(verdict(0)).includes('<td class="fail">fail</td>'), false);
+  assert.equal(renderReport(verdict(1)).includes('<td class="fail">fail</td>'), true);
 });

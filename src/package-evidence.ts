@@ -5,10 +5,11 @@ import { basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const maxPreviewChars = 500;
-const dropFieldPattern = /cookie|authorization|session/i;
-const sensitiveValueKeyPattern = /token|secret|password|api[-_]?key|private[-_]?key/i;
+const dropFieldPattern = /cookie|authorization|session|credential/i;
+const sensitiveValueKeyPattern = /token|secret|password|cookie|session|credential|api[-_]?key|private[-_]?key/i;
 const outputPreviewKeyPattern = /^(?:stdout|stderr)(?:[-_]?preview)?$/i;
 const ipv4CandidatePattern = /(?<![A-Za-z0-9_.])(?:\d{1,3}\.){3}\d{1,3}(?![A-Za-z0-9_])(?!\.\d)/g;
+const boatHostnamePattern = /(?<![A-Za-z0-9_-])([a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?)\.on\.boat\.dev\b/gi;
 const localHomePathPattern = /\/Users\/[^/\s"'`\\]+/g;
 const emailPattern = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
 
@@ -215,8 +216,8 @@ function redactTokenLikeStrings(input: string, state: SanitizerState): string {
     const scheme = match.match(/^https?:\/\//i)?.[0] ?? '';
     return `${scheme}[REDACTED_CREDENTIALS]@`;
   }, state);
-  out = replaceTokenPattern(out, /[?&](?:token|key|access_token|refresh_token|id_token|auth_token|session_token|session|api_key|apikey|client_secret|secret|password|passwd)=[^&\s]+/gi, (match) => `${match.slice(0, match.indexOf('=') + 1)}[REDACTED]`, state);
-  out = replaceTokenPattern(out, /\b(?:api[-_]?key|access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|session[-_]?token|session|secret|password|passwd|token|key)=[A-Za-z0-9+/_.-]{20,}={0,2}(?![A-Za-z0-9+/_=.-])/gi, (match) => `${match.slice(0, match.indexOf('=') + 1)}[REDACTED]`, state);
+  out = replaceTokenPattern(out, /[?&](?:token|key|access_token|refresh_token|id_token|auth_token|session_token|session|cookie|credential|api_key|apikey|client_secret|secret|password|passwd)=[^&\s]+/gi, (match) => `${match.slice(0, match.indexOf('=') + 1)}[REDACTED]`, state);
+  out = replaceTokenPattern(out, /\b(?:api[-_]?key|access[-_]?token|refresh[-_]?token|id[-_]?token|auth[-_]?token|session[-_]?token|session|cookie|credential|secret|password|passwd|token|key)=[A-Za-z0-9+/_.-]+={0,2}(?![A-Za-z0-9+/_=.-])/gi, (match) => `${match.slice(0, match.indexOf('=') + 1)}[REDACTED]`, state);
   out = out.replace(/\b[A-Za-z][A-Za-z0-9_.-]{1,32}=[A-Za-z0-9+/]{20,}={0,2}(?![A-Za-z0-9+/=])/g, (match) => {
     const equalsAt = match.indexOf('=');
     const key = match.slice(0, equalsAt);
@@ -254,11 +255,16 @@ function accountPseudonym(account: AccountValue, state: SanitizerState): string 
   return pseudonym;
 }
 
+function canonicalBoatSubdomain(host: string): string {
+  return host.toLowerCase().replace(/\.on\.boat\.dev$/i, '');
+}
+
 function hostPseudonym(host: string, state: SanitizerState): string {
-  const existing = state.hostPseudonyms.get(host);
+  const key = canonicalBoatSubdomain(host);
+  const existing = state.hostPseudonyms.get(key);
   if (existing) return existing;
   const pseudonym = `host_${pseudonymSuffix(state.hostPseudonyms.size)}`;
-  state.hostPseudonyms.set(host, pseudonym);
+  state.hostPseudonyms.set(key, pseudonym);
   return pseudonym;
 }
 
@@ -286,6 +292,11 @@ function sanitizeString(input: string, state: SanitizerState): string {
       out = replaced.text;
     }
   }
+  out = out.replace(boatHostnamePattern, (match, subdomain: string) => {
+    if (/^host_[a-z]+$/i.test(subdomain)) return match;
+    state.counts.hostnamePseudonymized += 1;
+    return `${hostPseudonym(subdomain, state)}.on.boat.dev`;
+  });
   out = pseudonymizeIpv6(out, state);
   out = pseudonymizeIpv4(out, state);
   return out;
@@ -361,8 +372,12 @@ function collectAccountValues(value: unknown, key: string, found: Map<string, Ac
 }
 
 function collectHostValues(value: unknown, key: string, found: Set<string>): void {
-  if (typeof value === 'string' && value.length > 0 && key.toLowerCase().replace(/[-_]/g, '') === 'subdomain') {
-    found.add(value);
+  if (typeof value === 'string' && value.length > 0) {
+    if (key.toLowerCase().replace(/[-_]/g, '') === 'subdomain') found.add(value);
+    for (const match of value.matchAll(boatHostnamePattern)) {
+      const subdomain = match[1];
+      if (!/^host_[a-z]+$/i.test(subdomain)) found.add(subdomain);
+    }
   }
   if (Array.isArray(value)) {
     for (const item of value) collectHostValues(item, '', found);
@@ -515,9 +530,9 @@ This directory contains publication-safe copies of append-only minute-gap event 
 
 - IPv4 and IPv6 literals are replaced with per-run pseudonyms: \`ip_a\`, \`ip_b\`, and so on. SSH endpoint ports are left intact.
 - Token-shaped strings are redacted: bearer and basic authorization material, cookie header values, Boat tokens, minute-gap memory tokens, JWTs, common API-token formats, URL credentials, secret query parameters, and secret-looking \`key=value\` assignments.
-- Fields whose names contain \`cookie\`, \`authorization\`, or \`session\` are dropped case-insensitively. Fields whose names indicate tokens, secrets, passwords, API keys, or private keys are replaced with \`[REDACTED]\`.
+- Fields whose names contain \`cookie\`, \`authorization\`, \`session\`, or \`credential\` are dropped case-insensitively. Fields whose names indicate tokens, secrets, passwords, API keys, private keys, cookies, sessions, or credentials are replaced with \`[REDACTED]\` regardless of value length when they are not dropped.
 - \`stdout\`, \`stderr\`, \`stdoutPreview\`, and \`stderrPreview\` values are at most 500 post-redaction characters including the truncation marker. The marker records how many post-redaction characters were omitted.
-- Boat account display names, account IDs, and public sandbox subdomains are replaced with per-run pseudonyms. Email addresses and local macOS home-directory paths are redacted.
+- Boat account display names, account IDs, and public sandbox subdomains are replaced with per-run pseudonyms, including subdomains embedded in \`*.on.boat.dev\` hostnames in free-form strings. Email addresses and local macOS home-directory paths are redacted.
 
 The first four bullet points are required for publication safety. The account, hostname, email, and home-path redactions are additional hygiene because those values are irrelevant to the measured claims.
 

@@ -128,6 +128,16 @@ function track(ctx: SpikeContext, id: string, role: string) {
   }
 }
 
+export function cleanupOwnershipProblem(runId: string, info: JsonObject | null, infoExitCode: number): string | null {
+  if (infoExitCode !== 0) return `ownership check failed: boat info exit ${infoExitCode}`;
+  if (!info) return 'ownership check failed: boat info output was not parseable';
+  const labels = asObject(info.labels);
+  const runLabel = typeof labels?.run === 'string' ? labels.run : null;
+  if (runLabel == null) return 'ownership unknown: sandbox info has no run label';
+  if (runLabel !== runId) return `ownership mismatch: sandbox run label is ${runLabel}, not ${runId}`;
+  return null;
+}
+
 function installSignalCleanup(ctx: SpikeContext) {
   let started = false;
   const log = (event: string, fields: EventFields = {}) => {
@@ -146,6 +156,16 @@ function installSignalCleanup(ctx: SpikeContext) {
       details: { signal, resourceIds: pending.map((resource) => resource.id) },
     });
     void Promise.allSettled(pending.map(async (resource) => {
+      const infoResult = await boatInfo(resource.id);
+      const ownershipProblem = cleanupOwnershipProblem(ctx.runId, parseInfo(infoResult.stdout), infoResult.code);
+      if (ownershipProblem) {
+        log('signal_cleanup_delete_refused', {
+          sandboxId: resource.id,
+          exitCode: infoResult.code,
+          details: { error: ownershipProblem },
+        });
+        return;
+      }
       const args = ['delete', resource.id, '--yes', '--json'];
       const result = await boat(args, 8000);
       log('signal_cleanup_delete_result', {
@@ -271,7 +291,8 @@ async function runLifecycle(
   const result = await boat(args, 180000, (line, elapsedMs) => {
     const parsedLine = parseJsonLines(line)[0];
     const object = asObject(parsedLine);
-    const id = object ? extractSandboxId(JSON.stringify(object), excludeId) : extractSandboxId(line, excludeId);
+    const id = object && object.event !== 'error' ? extractSandboxId(JSON.stringify(object), excludeId) : null;
+    if (id && kind !== 'resume') track(ctx, id, role);
     if (id && !seenId) seenId = id;
     const eventName = typeof object?.event === 'string' ? object.event : null;
     if ((eventName === 'created' || eventName === 'accepted' || id) && !sawStart) {
@@ -311,8 +332,9 @@ async function runLifecycle(
       });
     }
   });
-  const id = extractSandboxId(result.stdout, excludeId) ?? seenId;
-  if (id && kind !== 'resume') track(ctx, id, role);
+  const completedOutputId = result.code === 0 ? extractSandboxId(result.stdout, excludeId, { allowTextFallback: true }) : null;
+  const id = completedOutputId ?? seenId;
+  if (id && kind !== 'resume' && result.code === 0) track(ctx, id, role);
   if (sawStart || result.code === 0) ctx.startsExecuted += 1;
   if (readyLatencyMs == null && result.code === 0) {
     readyLatencyMs = performance.now() - started;
@@ -542,7 +564,7 @@ async function streamSummary(ctx: SpikeContext, id: string, arm: string): Promis
     exitCode: result.code,
     details: { summary: parsed, result: commandResultDetails(result) },
   });
-  return parsed;
+  return result.code === 0 ? parsed : null;
 }
 
 async function startMemoryProof(ctx: SpikeContext, id: string, arm: string, token: string) {
@@ -573,12 +595,31 @@ async function memorySummary(ctx: SpikeContext, id: string, arm: string, token: 
     exitCode: result.code,
     details: { summary: parsed, result: commandResultDetails(result) },
   });
-  return parsed;
+  return result.code === 0 ? parsed : null;
 }
 
 function numericField(object: JsonObject | null, key: string): number | null {
   const value = object?.[key];
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+export function streamSummaryMeasurementUsable(value: unknown): boolean {
+  const object = asObject(value);
+  return object != null
+    && object.exists === true
+    && typeof object.records === 'number' && object.records > 0
+    && typeof object.malformed === 'number'
+    && typeof object.contiguous === 'boolean'
+    && typeof object.payload_mismatch_count === 'number';
+}
+
+export function memoryProofMeasurementUsable(value: unknown): boolean {
+  const object = asObject(value);
+  return object != null
+    && typeof object.processAliveAfterResume === 'boolean'
+    && typeof object.firstSampleLastSeq === 'number'
+    && typeof object.secondSampleLastSeq === 'number'
+    && typeof object.seqDeltaWhileRunning === 'number';
 }
 
 async function memoryProcessAliveAfterResume(ctx: SpikeContext, id: string, arm: string, token: string) {
@@ -789,6 +830,19 @@ async function cleanupResource(ctx: SpikeContext, resource: TrackedResource, arm
       exitCode: infoResult.code,
       details: { role: resource.role, state, info },
     });
+    const ownershipProblem = cleanupOwnershipProblem(ctx.runId, info, infoResult.code);
+    if (ownershipProblem) {
+      const message = `refusing cleanup mutation: ${ownershipProblem}`;
+      resource.cleanupError = message;
+      ctx.errors.push(`cleanup ${resource.id}: ${message}`);
+      ctx.logger.write('error', {
+        arm,
+        sandboxId: resource.id,
+        exitCode: infoResult.code,
+        details: { phase: 'cleanup_ownership_check', error: message, role: resource.role },
+      });
+      return false;
+    }
     if (!['stopped', 'archived'].includes(state ?? '') && infoResult.code === 0) {
       try {
         await stopAndWait(ctx, resource.id, false, `${arm}-cleanup`);
@@ -1321,6 +1375,12 @@ export async function spike(live: boolean): Promise<number> {
       stoppedForkVerification: ctx.measurements.stoppedForkPlainVerification != null,
       warmResumeVerification: ctx.measurements.warmResumeVerification != null,
       coldResumeVerification: ctx.measurements.coldResumeVerification != null,
+      prePlainStopStream: streamSummaryMeasurementUsable(ctx.measurements.prePlainStopStream),
+      stoppedForkStream: streamSummaryMeasurementUsable(ctx.measurements['stopped-fork-plain-streamSummary']),
+      warmStream: streamSummaryMeasurementUsable(ctx.measurements.warmStreamSummary),
+      coldStream: streamSummaryMeasurementUsable(ctx.measurements.coldStreamSummary),
+      warmMemoryProof: memoryProofMeasurementUsable(ctx.measurements.warmMemoryProof),
+      coldMemoryProof: memoryProofMeasurementUsable(ctx.measurements.coldMemoryProof),
     };
     const ok = harnessCompleted && cleanupOk && ctx.errors.length === 0 && Object.values(requiredArmsPresent).every(Boolean);
     verdict = {

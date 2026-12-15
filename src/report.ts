@@ -56,7 +56,7 @@ export function renderReport(verdict: AnyObject): string {
   const verifyCells = (prefix: string, verification: AnyObject | null | undefined, streamKey?: string) => {
     const v = verification ?? {};
     const stream = streamKey ? (m[streamKey] ?? {}) as AnyObject : {};
-    const streamOk = streamKey ? (stream.contiguous === true && stream.payload_mismatch_count === 0) : null;
+    const streamOk = streamKey ? (stream.contiguous === true && stream.payload_mismatch_count === 0 && (stream.malformed ?? 0) === 0) : null;
     return { fixtureOk: v.effectiveOk as boolean | undefined, exclusionsClean: Array.isArray(v.unexpectedPresent) ? v.unexpectedPresent.length === 0 : (Array.isArray(v.failureCodes) ? !(v.failureCodes as unknown[]).includes('unexpected_present') : null), streamOk };
   };
 

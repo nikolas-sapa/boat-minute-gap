@@ -186,7 +186,9 @@ CLI-observed lifecycle timings, one sample per run:
 
 Lifecycle anchors are create `[run1 seq 16; run2 seq 16]`, first plain stop `[run1 seq 44; run2 seq 67]`, warm resume `[run1 seq 74; run2 seq 97]`, and cold resume `[run1 seq 150; run2 seq 174]`. Cold-resume-ready latency excludes the intentional cold wait before resume: 612.005 s in run1 and 612.004 s in run2. `[run1 seq 144; run2 seq 168]` The raw second-stop `stopped` events, not promoted as separate verdict measurements, were 3.454 s in run1 and 1.872 s in run2. `[run1 seq 93; run2 seq 117]`
 
-The 38.830 s `forkableAfterMs` is not pure fork API latency. It starts before snapshot waiting and includes subsequent fork and verification work. Raw lifecycle events in run2 show fork request to accepted in 0.258 s, accepted to ready in 2.291 s, and request to ready in 2.549 s. `[run2 seq 32, 33, 37]`
+The 38.830 s `forkableAfterMs` is not pure fork API latency. It is arm-completion timing: it starts before snapshot waiting and includes the subsequent fork creation/readiness and verification sequence. Raw lifecycle events in run2 show fork request to accepted in 0.258 s, accepted to ready in 2.291 s, and request to ready in 2.549 s. `[run2 seq 32, 33, 37]`
+
+Instrument note: the published first-stop `plainStopMs` values are polling-observation upper bounds because the harness measures until a later info poll observes `stopped`/`archived`. The corresponding control-plane `requestedAt→stoppedAt` intervals were 15.071 s in run1 and 2.690 s in run2. These are instrumentation context, not replacement CLI-observed measurements.
 
 Plain stop is the number to plan around cautiously. The 16.3 s versus 3.45 s spread co-occurs with first-stop snapshot attempt-to-completion durations of 13.499 s versus 2.078 s. With only two runs, that is associational. It is still enough that I would not put a plain stop on a latency-critical synchronous path without a platform-independent timeout and retry design.
 
